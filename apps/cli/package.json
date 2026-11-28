@@ -1,0 +1,63 @@
+{
+  "name": "@socrates-ai/cli",
+  "version": "2.0.0",
+  "description": "Socrates: one conversation for all your work. A local AI agent that routes every message to the right project and task.",
+  "type": "module",
+  "bin": {
+    "socrates": "bin/socrates.mjs"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.131.0",
+    "@fastify/static": "^10.1.5",
+    "@fastify/websocket": "^11.2.0",
+    "@lancedb/lancedb": "^0.39.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@vscode/ripgrep": "^1.18.0",
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/headless": "^6.0.0",
+    "ajv": "8",
+    "apache-arrow": "18.1.0",
+    "diff": "^8",
+    "fastify": "^5.8.5",
+    "js-tiktoken": "^1.0.21",
+    "openai": "^7.25.0",
+    "sharp": "0.33.5",
+    "ws": "^8.20.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.1.0"
+  },
+  "optionalDependencies": {
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ayushbh6/Socrates.git",
+    "directory": "apps/cli"
+  },
+  "homepage": "https://github.com/Ayushbh6/Socrates#readme",
+  "keywords": [
+    "ai-agent",
+    "claude",
+    "llm",
+    "mcp",
+    "coding-agent"
+  ],
+  "license": "MIT"
+}

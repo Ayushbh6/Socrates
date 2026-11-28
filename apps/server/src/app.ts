@@ -37,7 +37,8 @@ export interface ServerOptions {
 }
 
 /** Where `pnpm build:web` puts the web app. */
-export const WEB_ROOT = fileURLToPath(new URL("../../web/dist", import.meta.url));
+/** The built web app: beside the source, or where the npm package put it (`SOCRATES_WEB_ROOT`). */
+export const WEB_ROOT = process.env.SOCRATES_WEB_ROOT ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 
 /** The evidence route returns at most this much of one call's output. */
 export const EVIDENCE_MAX_CHARS = 200_000;

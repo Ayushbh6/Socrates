@@ -42,7 +42,7 @@ async function main(): Promise<void> {
     if (process.argv.includes("--open")) openBrowser(link);
     console.log(`Data: ${config.home}${runtime.setup.length ? `\nSetup needed: ${runtime.setup.join(" ")}` : ""}`);
     const classic = classicData();
-    if (classic) console.log(`Socrates 0.1's data is untouched in ${classic}. To open it, run: npx @socrates-ai/cli@0.1.20`);
+    if (classic) console.log(`Socrates 0.1's data is untouched in ${classic}. To open it, run: npx @socrates-ai/cli@0.1.20 --runtime-version v0.1.20`);
   } catch (error) {
     await close();
     if (!lifetime.signal.aborted) {

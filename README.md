@@ -16,16 +16,15 @@ Socrates speaks as a thoughtful working partner: curious, candid and concise, wi
 
 ## Quick start
 
-You need **Node.js 22.13 or later** and **pnpm** (`npm install -g pnpm` or `corepack enable`), and **git**.
+You need **Node.js 22.13 or later**.
 
 ```sh
-git clone https://github.com/Ayushbh6/Socrates.git
-cd Socrates
-pnpm install
-pnpm socrates
+npx @socrates-ai/cli
 ```
 
-`pnpm socrates` builds the web app, starts Socrates on `127.0.0.1:4200` and opens it in your browser. The first page asks for your name and one API key, and optionally which folders Socrates may work in. Next time, `pnpm socrates` is all you need.
+That starts Socrates on `127.0.0.1:4200` and opens it in your browser (`--no-open` only prints the link). The first page asks for your name and one API key, and optionally which folders Socrates may work in. To keep a `socrates` command, install it once with `npm install -g @socrates-ai/cli`.
+
+**From source** (needs pnpm and git): `git clone https://github.com/Ayushbh6/Socrates.git`, then `pnpm install` and `pnpm socrates` in the folder.
 
 **Which key?** Any one provider is enough to run everything. With Anthropic only, Socrates uses Claude Sonnet for the work and Claude Haiku for routing and chat names. An Anthropic key comes from the [Claude Console](https://console.anthropic.com/) (API usage is billed separately from a Claude.ai Pro or Max subscription). An OpenRouter key also turns on voice input and the memory helper. You can add more keys and change models any time in Settings.
 
@@ -35,7 +34,7 @@ pnpm socrates
 
 **Platforms.** Built on macOS; Linux works. Windows has not been tested. Intel Macs are not supported yet (the memory index has no build for them).
 
-**Coming from Socrates 0.1?** Its data in `~/.socrates` is left as it is. Socrates prints how to open it (`npx @socrates-ai/cli@0.1.20`) when it finds it.
+**Coming from Socrates 0.1?** Its data in `~/.socrates` is left as it is. Open it with `npx @socrates-ai/cli@0.1.20 --runtime-version v0.1.20`; Socrates 2 prints this when it finds that folder.
 
 ## Adding Skills and MCP servers
 
@@ -77,6 +76,8 @@ Agents working on this repository start with [`AGENTS.md`](AGENTS.md). The desig
 | `@socrates/web` (`apps/web`) | The web app the server serves: the welcome page and an onboarding page (name, API key, optional folders), flow mode with the orb and expandable task and goal notes, the question sidebar with lanes, the composer (Send, Queue, Send in a new lane, stop, approvals mode, the model and thinking-level pickers), the access menu and approval cards; the work behind each answer as Codex-style groups of plain-words rows (thinking timed, edits as diffs, commands with their output live, a status line while it waits); standard mode with goals as folders of chats, each chat working on its own (up to four at once), with a ⋯ menu per goal and chat; the terminal panel at the bottom; the full tool-output viewer; and settings for models, the chat-naming model, keys, Skills and MCP servers, memory search, time zone and access |
 
 ### Running Socrates
+
+The npm package `@socrates-ai/cli` (`apps/cli`) is the server and every workspace package bundled into one module by esbuild, with the built web app beside it and third-party packages (sharp, LanceDB, node-pty as optional, the SDKs) as npm dependencies. `pnpm --filter @socrates-ai/cli build` builds it into `apps/cli/dist`; `npm pack` in `apps/cli` builds and packs it, and `npm publish` there publishes it.
 
 ```sh
 pnpm socrates
