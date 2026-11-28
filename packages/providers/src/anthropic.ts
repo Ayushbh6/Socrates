@@ -18,6 +18,8 @@ const PROVIDER = "anthropic";
 /** Models that accept the server-side refusal fallback in its `"default"` form. */
 const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+/** The Messages API refuses a request with more than four `cache_control` blocks. */
+const MAX_BREAKPOINTS = 4;
 
 export interface AnthropicModelOptions {
   model: string;
@@ -73,7 +75,7 @@ export class AnthropicModel implements ModelClient {
       max_tokens: request.maxOutputTokens ?? 16_000,
       // A request with breakpoints also caches the tools and system prompt that precede them.
       system: hasCacheBreakpoints(request.messages) ? [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }] : request.system,
-      messages: toAnthropicMessages(request.messages),
+      messages: limitCacheBreakpoints(toAnthropicMessages(request.messages), MAX_BREAKPOINTS - (hasCacheBreakpoints(request.messages) ? 1 : 0)),
       ...(request.tools?.length
         ? {
             tools: request.tools.map((t) => ({
@@ -185,6 +187,29 @@ export function toAnthropicMessages(messages: ModelMessage[]): Anthropic.Beta.Be
     }
   }
   return out;
+}
+
+/**
+ * Keep at most `max` cache breakpoints in the messages, the newest ones: the
+ * harness may mark more parts than Anthropic accepts (each General history
+ * turn, the coverage block, the rolling breakpoint), and a fifth fails the
+ * whole request with a 400. The newest marks are the ones the next step
+ * reads from; an older prefix is still found by the API's lookback.
+ */
+export function limitCacheBreakpoints(messages: Anthropic.Beta.BetaMessageParam[], max: number): Anthropic.Beta.BetaMessageParam[] {
+  let kept = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const { role, content } = messages[i]!;
+    // Only user turns carry marks; assistant turns are the provider's own blocks, replayed untouched.
+    if (role !== "user" || typeof content === "string") continue;
+    for (let j = content.length - 1; j >= 0; j--) {
+      const block = content[j] as { cache_control?: unknown };
+      if (!block.cache_control) continue;
+      if (kept < max) kept++;
+      else delete block.cache_control;
+    }
+  }
+  return messages;
 }
 
 function imageBlock(image: ImageData): Anthropic.Beta.BetaImageBlockParam {

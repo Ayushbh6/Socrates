@@ -94,6 +94,23 @@ describe("AnthropicModel", () => {
     expect(res.raw).toEqual({ provider: "anthropic", content: reply.content });
   });
 
+  it("sends at most four cache breakpoints, keeping the system prompt's and the newest ones", async () => {
+    const captured: Captured[] = [];
+    const client = new Anthropic({ apiKey: "test", maxRetries: 0, fetch: fakeFetch(200, reply, captured) });
+    // A General conversation marks every earlier turn, the coverage block and the rolling breakpoint.
+    const parts = ["turn 1", "turn 2", "turn 3", "coverage", "current"].map((text) => ({ text, cache: true }));
+    await new AnthropicModel({ model: "claude-opus-5-5", client }).complete({
+      system: "sys",
+      messages: [{ role: "user", content: [{ text: "stable" }, ...parts] }, ...conversation.slice(1), { role: "tool", toolCallId: "tu_3", toolName: "read", content: "r", cache: true }],
+    });
+    const body = captured[0]!.body;
+    const marked = JSON.stringify(body).match(/cache_control/g) ?? [];
+    expect(marked).toHaveLength(4);
+    expect((body.system as { cache_control?: unknown }[])[0]!.cache_control).toBeTruthy();
+    const first = (body.messages as { content: { text?: string; cache_control?: unknown }[] }[])[0]!.content;
+    expect(first.filter((b) => b.cache_control).map((b) => b.text)).toEqual(["coverage", "current"]);
+  });
+
   it("omits fallbacks on models that do not accept them and maps errors", async () => {
     const captured: Captured[] = [];
     const ok = new Anthropic({ apiKey: "test", maxRetries: 0, fetch: fakeFetch(200, { ...reply, model: "claude-haiku-4-5" }, captured) });
