@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import { continueTask, createGoal, createTask, decision, defineTask } from "../../router/test/helpers";
 import { LANES_MAX_TOKENS, lanesBlock, MAX_RUNNING_LANES, Socrates, type SocratesOptions, SteerQueue } from "../src";
 import { renderContextExchange } from "@socrates/store";
-import { call, contextText, final, world } from "./helpers";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { call, contextText, final, tempDir, world } from "./helpers";
 
 type Out = { text: string } | { toolCalls: { name: string; input: unknown }[] };
 
@@ -880,6 +882,39 @@ describe("steering a running turn", () => {
     expect(JSON.stringify(messages.at(-2))).toContain("Done without the README.");
     expect(messages.at(-1)?.role).toBe("user");
     expect(JSON.stringify(messages.at(-1))).toContain("Also update the README.");
+    await s.close();
+  });
+
+  it("a message with an image is never folded in: it runs next as its own turn, and the model sees the image", async () => {
+    const w = await world();
+    const folder = path.join(tempDir(), "attachments");
+    mkdirSync(folder);
+    const png = readFileSync(new URL("../../tools/test/fixture-label.png", import.meta.url));
+    const file = path.join(folder, "0123456789abcdef0123456789abcdef.png");
+    writeFileSync(file, png);
+    const attachment = { id: "0123456789abcdef0123456789abcdef", name: "image.png", path: file, media_type: "image/png" as const, width: 400, height: 400, bytes: png.length };
+    const hold = gate();
+    const router = new Responder("test:router", () => continueTask());
+    let runSteps = 0;
+    const agent = new Responder("test:agent", async (m) => {
+      if (m === "Run the slow suite." && runSteps++ === 0) {
+        await hold.opened;
+        return final({ full_answer: "Suite done." });
+      }
+      return final({ full_answer: `Done: ${m}` });
+    });
+    Object.assign(agent, { vision: true });
+    const s = socrates(w.store, router, agent, { attachments: folder });
+    const main = s.handle("Run the slow suite.");
+    await new Promise((done) => setTimeout(done, 10));
+    const more = s.handle("Why does it fail like in this screenshot?", { lane: "auto", attachments: [attachment] });
+    await new Promise((done) => setTimeout(done, 10));
+    hold.open();
+    expect(await main).toMatchObject({ kind: "answered", text: "Suite done." });
+    expect(await more).toMatchObject({ kind: "answered", text: "Done: Why does it fail like in this screenshot?" });
+    expect(w.store.listEvents({ type: "turn_steered" })).toHaveLength(0);
+    const own = agent.requests.find((r) => messageOf(r) === "Why does it fail like in this screenshot?");
+    expect(own?.messages.some((m) => m.role === "user" && m.images?.length)).toBe(true);
     await s.close();
   });
 

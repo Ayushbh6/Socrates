@@ -775,7 +775,8 @@ export class Socrates {
     }
     // The task's turn is running now, with nothing queued behind it: this message is folded into that turn
     // between its steps instead of waiting for it, and ends with it. If the turn ends first, it runs on its own.
-    if (held?.steering?.open && !held.settled && !held.cancelled && part.clarification === null) {
+    // A message with images is never folded: the running turn could not see them, so it runs next as its own turn.
+    if (held?.steering?.open && !held.settled && !held.cancelled && part.clarification === null && !requestAttachments(this.store, part.turn).length) {
       options.onProgress?.("steering");
       const steer: Steer = { turnId: part.turn.id, userEventId: part.turn.userEventId, text: part.request, at: this.store.clock.now().toISOString() };
       const offered = await abortable(held.steering.offer(steer, signal), signal);
