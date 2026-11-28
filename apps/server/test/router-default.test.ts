@@ -33,6 +33,17 @@ describe("the routing model", () => {
     expect((await b.request("GET", "/api/status")).json().models.router).toEqual({ provider: "deepseek", model: "deepseek-v4-pro", source: "settings" });
     expect(effortOf(b.rt)).toBeUndefined();
   });
+  it("with only an Anthropic key, chats on Sonnet 5.5 and routes and names chats on Haiku 5.5 at low thinking", async () => {
+    const { built, makeModel } = recorder();
+    const { rt, request } = await server(home(), { makeModel, env: { ANTHROPIC_API_KEY: "sk-ant-test" } });
+    const models = (await request("GET", "/api/status")).json().models;
+    expect(models.chat).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", source: "detected" });
+    expect(models.router).toMatchObject({ provider: "anthropic", model: "claude-haiku-5-5" });
+    expect(models.titler).toMatchObject({ provider: "anthropic", model: "claude-haiku-5-5" });
+    expect(built).toEqual(expect.arrayContaining(["anthropic:claude-sonnet-5-5", "anthropic:claude-haiku-5-5"]));
+    expect(effortOf(rt)).toBe("low");
+  });
+
   it("saves routing thinking independently, validates it and records it on router calls", async () => {
     const { makeModel } = recorder();
     const levels = { levels: ["off", "low", "high"] as ("off" | "low" | "high")[], default: "off" as const };

@@ -1,5 +1,6 @@
 export * from "./scripted";
 export * from "./anthropic";
+export * from "./claude-models";
 export * from "./openai";
 export * from "./gemini";
 export * from "./calibration";
