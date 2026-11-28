@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { useDialog } from "../lib/dialog";
@@ -8,6 +8,8 @@ import { EFFORT_LABELS, PROVIDER_LABELS } from "../lib/models";
 import type { Effort, Embeddings, ListedModel, MemoryKind, MemoryView, ModelChoice, ModelInUse, Provider, WorkMemoryGoalView, WorkMemoryPart } from "../lib/types";
 import { AccessControls } from "./AccessMenu";
 import { type ThemeChoice, setThemeChoice, useTheme } from "../lib/theme";
+import { Section, useSave } from "./settings-kit";
+import { SkillsAndMcp } from "./SkillsAndMcp";
 
 const EMBEDDERS: Embeddings["provider"][] = ["ollama", "openrouter", "openai", "custom"];
 
@@ -32,6 +34,7 @@ export function SettingsDialog({ app, onClose }: { app: AppState; onClose: () =>
         <ChatNames app={app} providers={providers} />
         <VoiceSection app={app} />
         <Keys providers={providers} />
+        <SkillsAndMcp />
         <MemorySection app={app} />
         <MemorySearch app={app} />
         <TaskArchiveSettings app={app} />
@@ -113,31 +116,6 @@ function TaskArchiveSettings({ app }: { app: AppState }) {
     <p className="settings-hint">Default: 12 months. Checks run on startup and hourly; saving a shorter period can archive older tasks immediately.</p>
     <div className="settings-actions">{feedback}<button type="button" className="solid-button" disabled={busy || !Number.isInteger(months) || months < 1 || months > 24} onClick={() => save(() => store.saveSettings({ inactiveTaskMonths: enabled ? months : null }))}>Save inactivity period</button></div>
   </Section>;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="settings-section">
-      <h3>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** Save a change and say how it went. */
-function useSave() {
-  const [state, setState] = useState<{ busy: boolean; error: string | null; saved: boolean }>({ busy: false, error: null, saved: false });
-  const save = async (work: () => Promise<unknown>) => {
-    setState({ busy: true, error: null, saved: false });
-    try {
-      await work();
-      setState({ busy: false, error: null, saved: true });
-    } catch (e) {
-      setState({ busy: false, error: e instanceof Error ? e.message : String(e), saved: false });
-    }
-  };
-  const feedback = state.error ? <p className="setup-error" role="alert">{state.error}</p> : state.saved ? <p className="settings-saved">Saved.</p> : null;
-  return { busy: state.busy, save, feedback };
 }
 
 /** A provider's chat models, to suggest while typing; none while loading or when they cannot be listed. */

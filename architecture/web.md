@@ -146,6 +146,7 @@ The gear in either header opens settings:
 
 - **Models:** the chat, routing and compaction models (compaction is the call that summarizes an old part of a long task; automatic is the chat model, and choosing a provider fills in its strong default model): automatic (the first provider with a key, and GPT-6 Luna on OpenRouter for routing when there is an OpenRouter key, else the chat provider's router model) or a provider with its default model filled in (`GET /api/providers`), which can be edited, with the provider's models suggested while typing (`GET /api/models`). The routing row opens with its actual provider and model, plus a separate **Routing thinking** selector populated from `GET /api/model-efforts`. Automatic OpenRouter routing uses GPT-6 Luna at **Low**. Saving a routing choice restarts the idle runtime; it is independent of chat thinking. Explicit null/absent router effort uses the provider default. Unsupported levels are refused before saving. A model keeps its selected thinking level only while its id stays the same. It says which models are in use and whether they were picked from the keys.
 - **API keys:** each key Socrates knows, whether it is set, and a field to set or replace it, or remove it. Keys are never shown.
+- **Skills & MCP:** the MCP servers and Skills in the data folder, with add, paste, upload, edit and remove, and the restart notice (see "Skills & MCP").
 - **Memory:** what Socrates remembers about the user, its three switches (save, use, and the decider that says when to recall and save), and edit, forget and add (see "Memory").
 - **Memory search:** the embedding provider (Ollama on this Mac by default), model and address, and whether memory search is ready and how much it holds.
 - **Chat names:** the model that names a new standard-mode chat after its first answer: automatic (Qwen3 30B Instruct on OpenRouter when there is an OpenRouter key, else the routing model) or a provider with its model, which can be edited. It says which model is in use. A small, fast model that doesn't think suits it.
@@ -153,6 +154,17 @@ The gear in either header opens settings:
 - **Where Socrates works:** the project folder, my folders or full access, and ask first or work freely: the same controls as the header and composer.
 
 Model, key, memory and time-zone changes restart Socrates, so they wait until it is idle and say so otherwise; the page stays where it is during the restart. Access, chat-name and memory changes (the switches and the entries) apply at once, even while Socrates works.
+
+### Skills & MCP
+
+`src/components/SkillsAndMcp.tsx`, over `GET /api/mcp` and `GET /api/skills` (`server.md`, "Skills and MCP servers"), with the form's parsing in `src/lib/capabilities.ts`:
+
+- **MCP servers:** each server with a badge for what it is doing (`N tools`, Ready, Off, Not reachable, Needs `NAME` or sign-in) or what waits for a restart (Added · after restart, Changed · after restart), then Local or Remote with its command line or address in mono and the *names* of its environment variables or headers. Masked arguments or addresses show `•••`. Servers taken out of `mcp.json` that still run are struck through, "Removed · runs until restart". An entry that cannot be used says why.
+- **Add server:** Local command (name, command, arguments on one line, split as a shell would with quotes, and `NAME=value` lines) or Remote URL (address and `Name: value` header lines). **Edit** opens the same form with the saved names and empty values: an empty value keeps the saved one, and masked arguments or address stay unchanged unless typed again. **Paste JSON** takes the `mcpServers` JSON a server's instructions give for Claude Desktop, Claude Code, Cursor or VS Code and says what was added, replaced and ignored. Remove asks once more (Remove / Keep).
+- **Restart notice:** while what runs differs from `mcp.json`, a warm notice says **Restart needed**: MCP changes take effect when Socrates restarts. **Apply now** rebuilds it at once (conversations and terminals are kept); while Socrates works the button is off and the notice says to apply when it is idle or restart later. The server's `busy` refusal is shown if it starts working meanwhile.
+- **Skills:** each Skill's name, description and file count, with Remove; **Upload Skill** takes a `.md` or `.zip`. A Skill already installed under that name asks Replace or Cancel. Skills need no restart: the notice after an upload says it counts from the next message.
+
+Errors are the server's own messages, shown under the section. Every colour is a theme token (`--warn-soft`, `--good-tint`, `--bad-tint` and their text colours), so it reads the same in light and dark.
 
 Settings, the folder picker and full tool output contain keyboard focus, close only the topmost dialog on Escape, and restore focus on close. Choosing a typed folder validates that path directly; navigating first with Enter is optional.
 
