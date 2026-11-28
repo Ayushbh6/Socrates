@@ -49,6 +49,8 @@ export interface EventPayloads {
   general_day_set: {day: string};
   clarification_cancelled: Record<string, never>;
   clarification_reply_failed: { answer_event_id: string; reason: string };
+  /** A message saved but never placed in a task (the app stopped while it was routing or waiting); it will not run. */
+  message_dropped: { user_event_id: string; reason: string };
   workspace_created: { workspace_id: string; name: string; root_path: string | null };
   goal_created: { goal_number: number; title: string; workspace_id: string | null; general: boolean; objective?: string | null };
   goal_workspace_bound: { workspace_id: string };

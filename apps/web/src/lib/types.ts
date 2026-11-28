@@ -213,6 +213,8 @@ export interface HistoryItem {
   at: string;
   message: string;
   unrouted: boolean;
+  /** Why the message never ran, when a restart left it unplaced. */
+  dropped?: string;
   question: string | null;
   clarification?: ClarificationView | null;
   target?: Place | null;

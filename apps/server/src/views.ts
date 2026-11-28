@@ -55,6 +55,8 @@ export interface HistoryItem {
   message: string;
   /** The exact message is saved, but routing has not bound any part yet. */
   unrouted: boolean;
+  /** Why the message never ran, when a restart left it unplaced. */
+  dropped?: string;
   /** The router's question, when the message was answered with one instead of being worked on. */
   question: string | null;
   clarification?: Clarification | null;
@@ -84,6 +86,7 @@ export function requestHistory(store: LedgerStore, requestId: string, laneId: st
   const clarification = question ? store.clarification(question.id) : null;
   const chosen = event.payload.chosen_task_id ? store.getTask(event.payload.chosen_task_id) : null;
   const goal = chosen ? store.getGoal(chosen.goalId) : null;
+  const dropped = turns.length ? null : store.droppedReason(event.id);
   return {
     throughSeq: store.latestEventSeq(),
     activities: all.flatMap(turn => store.listEvents({turnId: turn.id})).sort((a,b) => a.seq-b.seq).flatMap(e => {
@@ -92,7 +95,8 @@ export function requestHistory(store: LedgerStore, requestId: string, laneId: st
     }),
     id: event.id, seq: event.seq, pageSeq: store.requestMessages(event.id).at(-1)?.seq ?? event.seq, at: event.at, message: event.payload.text,
     attachments: (event.payload.attachments ?? []).map(viewOf),
-    unrouted: !turns.length || clarification?.state === "resuming",
+    unrouted: (!turns.length && !dropped) || clarification?.state === "resuming",
+    ...(dropped ? { dropped } : {}),
     question: question ? responseText(store, question) : null,
     clarification,
     target: chosen && goal ? {goal: {number: goal.number, title: goal.title}, task: {number: chosen.number, title: chosen.title}, chat: 1} : null,

@@ -184,6 +184,8 @@ export class Runtime {
       }
       runtime = new Runtime(config, store, calls, recovered, deps, log, unlock, settings);
       store.recoverClarificationReplies();
+      const dropped = store.dropUnplacedMessages();
+      if (dropped) log(`marked ${dropped} message(s) that were never placed when Socrates last stopped`);
       // Work-memory steps the last run did not finish are skipped; the notes as files show what the ledger holds.
       const skipped = store.skipUnfinishedWorkMemorySteps();
       if (skipped) log(`skipped ${skipped} work-memory step(s) left unfinished when Socrates last stopped`);
