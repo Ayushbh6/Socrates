@@ -785,6 +785,9 @@ export class Socrates {
         return this.persistSteered(part, into);
       }
       signal.throwIfAborted();
+      // Returned: the running turn ended before taking it. Another message returned with it may already
+      // hold the task, so look again rather than chain on the turn that ended (two runs of one task otherwise).
+      return this.runLocked(part, parts, signal, options, channel, releaseMain);
     }
     const previous = held?.done ?? Promise.resolve();
     let unlock!: () => void;

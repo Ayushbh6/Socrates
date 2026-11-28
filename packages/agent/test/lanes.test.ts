@@ -918,6 +918,40 @@ describe("steering a running turn", () => {
     await s.close();
   });
 
+  it("two additions returned when the running turn stops never run its task at the same time", async () => {
+    const w = await world({ files: { "a.txt": "alpha\n" } });
+    const holdA = gate();
+    const holdRest = gate();
+    let running = 0;
+    let most = 0;
+    const router = new Responder("test:router", () => continueTask());
+    const agent = new Responder("test:agent", async (m) => {
+      if (m === "Run the slow suite.") {
+        await holdA.opened;
+        return { toolCalls: [call("read", { path: "a.txt" })] };
+      }
+      running++;
+      most = Math.max(most, running);
+      await holdRest.opened;
+      running--;
+      return final({ full_answer: `Done: ${m}` });
+    });
+    const s = socrates(w.store, router, agent, { resolveWorkspace: () => ({ name: "project", rootPath: w.root }) });
+    const stopA = new AbortController();
+    const a = s.handle("Run the slow suite.", { signal: stopA.signal });
+    await new Promise((done) => setTimeout(done, 10));
+    const b = s.handle("Also update the README.", { lane: "auto" });
+    const c = s.handle("And the changelog.", { lane: "auto" });
+    await new Promise((done) => setTimeout(done, 30));
+    stopA.abort();
+    await a.catch(() => {});
+    await new Promise((done) => setTimeout(done, 50));
+    holdRest.open();
+    await Promise.all([b, c]);
+    expect(most).toBe(1);
+    await s.close();
+  });
+
   it("stopping the added message before it is taken leaves the running turn alone", async () => {
     const w = await world({ files: { "a.txt": "alpha\n" } });
     const hold = gate();
