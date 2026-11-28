@@ -1,6 +1,8 @@
 {
   "name": "socrates",
+  "version": "2.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {

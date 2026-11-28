@@ -19,7 +19,7 @@ Socrates speaks as a thoughtful working partner: curious, candid and concise, wi
 You need **Node.js 22.13 or later** and **pnpm** (`npm install -g pnpm` or `corepack enable`), and **git**.
 
 ```sh
-git clone -b socrates-v2 https://github.com/Ayushbh6/Socrates.git
+git clone https://github.com/Ayushbh6/Socrates.git
 cd Socrates
 pnpm install
 pnpm socrates
@@ -45,6 +45,10 @@ Open Settings (the gear) and go to **Skills & MCP**:
 - **Skills:** **Upload Skill** takes a `SKILL.md` (any `.md` with `name` and `description` frontmatter) or a `.zip` of a Skill folder (`SKILL.md` at the top or in one folder, plus its files; at most 20 MB and 500 files). It is installed into `~/.socrates-v2/skills/<name>/` and counts from your next message, without a restart.
 
 You can also edit `mcp.json` and `skills/` by hand; `architecture/server.md` ("Skills and MCP servers") and `architecture/agent-harness.md` ("Capability sources") describe the formats.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ## For contributors
 
