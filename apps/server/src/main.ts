@@ -1,5 +1,8 @@
 /** Start Socrates: `pnpm server`, or `pnpm socrates`, which also builds the web app and opens it (architecture/server.md). */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { HOST, resolveConfig } from "./config";
 import { buildServer } from "./app";
@@ -38,6 +41,8 @@ async function main(): Promise<void> {
     console.log(`Socrates is running. Open ${link}`);
     if (process.argv.includes("--open")) openBrowser(link);
     console.log(`Data: ${config.home}${runtime.setup.length ? `\nSetup needed: ${runtime.setup.join(" ")}` : ""}`);
+    const classic = classicData();
+    if (classic) console.log(`Socrates 0.1's data is untouched in ${classic}. To open it, run: npx @socrates-ai/cli@0.1.20`);
   } catch (error) {
     await close();
     if (!lifetime.signal.aborted) {
@@ -48,6 +53,11 @@ async function main(): Promise<void> {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   }
+}
+
+/** Socrates 0.1's data folder, when there is one: this Socrates never reads it, so the user is told where it is. */
+function classicData(): string | null {
+  return [".Socrates", ".socrates"].map((name) => path.join(homedir(), name)).find((folder) => existsSync(folder)) ?? null;
 }
 
 /** Open the link in the default browser; if that fails, the printed link still works. */

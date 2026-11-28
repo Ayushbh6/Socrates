@@ -49,7 +49,7 @@ export function Onboarding({ app, onDone }: { app: AppState; onDone: () => void 
         <input className="onboarding-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" maxLength={80} autoComplete="given-name" autoFocus aria-label="Your name" />
       </Step>
 
-      <Step number={2} title="Add an API key" hint="One is enough. Add more whenever you like.">
+      <Step number={2} title="Add an API key" hint="One is enough: any of these runs chats, tools and routing. An OpenRouter key also turns on voice input and the memory helper. Add more whenever you like.">
         <Keys />
       </Step>
 
@@ -124,7 +124,7 @@ function Keys() {
           </li>
         ))}
       </ul>
-      <p className="onboarding-hint">A key stays on this Mac, in Socrates' own folder, and is never shown again.</p>
+      <p className="onboarding-hint">A key stays on this computer, in Socrates' own folder, and is never shown again.</p>
       {error && <p className="setup-error" role="alert">{error}</p>}
     </>
   );

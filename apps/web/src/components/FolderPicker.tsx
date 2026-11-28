@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { useDialog } from "../lib/dialog";
 import type { Folders } from "../lib/types";
 
-/** Browse this Mac's folders and choose one. */
+/** Browse this computer's folders and choose one. */
 export function FolderPicker({ title, onChoose, onCancel }: { title: string; onChoose: (path: string) => Promise<void>; onCancel: () => void }) {
   const [listing, setListing] = useState<Folders | null>(null);
   const [home, setHome] = useState<string | null>(null);
