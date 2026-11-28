@@ -172,6 +172,11 @@ export class GoalRouter {
     // Lanes are shown with their selectors, so routing to a lane's task needs no ledger query.
     for (const n of ctx.laneSelectors.goals) seen.goals.add(n);
     for (const t of ctx.laneSelectors.tasks) seen.tasks.add(t);
+    // The directory shows each goal's and task's ref: one given back is the same place in other words, not a guess.
+    for (const entry of ctx.goals.values()) {
+      seen.goals.add(entry.goal.number);
+      for (const t of entry.tasks) seen.tasks.add(`g${entry.goal.number}/t${t.task.number}`);
+    }
     const budget: Budget = { counters: {invalidFinal: 0, invalidTools: 0, semanticErrors: 0, resultTransport: "none"}, ledgerQueries: 0, errors: [], normalized: [], messages: [{ role: "user", content: ctx.input }], trace: { userEventId: userEvent.id, laneId }, requests: 0, thought: "", ...(options.onProgress ? { progress: options.onProgress } : {}), ...(options.onThinking ? { thinking: options.onThinking } : {}) };
 
     let attempts = 1;

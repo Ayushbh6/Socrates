@@ -209,6 +209,19 @@ describe("validation, repair, escalation, and fallback", () => {
     expect(routerModel.requests).toHaveLength(2);
   });
 
+  it("accepts the goal and task refs the directory shows, without a repair", async () => {
+    const { store, clock } = setup();
+    await exchange(store, "German lessons", createGoal("Ongoing German learning", "Day 1 lesson"));
+    clock.advance(3_600_000);
+    await exchange(store, "Website work", createGoal("Website X", "Checkout fix"));
+    const { router, routerModel } = routerWith(store, [
+      { text: decision({ decision: "resume_existing", goal_label: "g1", task_decision: "resume_task", task_label: "g1/t1", reason: "German" }) },
+    ]);
+    const result = await router.route("continue the German lessons");
+    expect(routerModel.requests).toHaveLength(1);
+    expect(result.kind === "routed" && result.parts[0]!.goal.number).toBe(1);
+  });
+
   it("propagates cancellation", async () => {
     const { store } = setup();
     const { router } = routerWith(store, [
