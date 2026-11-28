@@ -50,4 +50,16 @@ describe("read on an image", () => {
     expect(tooLarge.json.error.correction).toContain("sips -Z 1600");
     expect((await h.call("read", { path: "fake.jpg" }, { vision: true })).json.error.code).toBe("not_an_image");
   });
+
+  it("refuses an image taller or wider than a provider accepts, with a way to make it smaller", async () => {
+    // A PNG header that says 900×9000 pixels.
+    const tall = Buffer.from(png);
+    tall.writeUInt32BE(900, 16);
+    tall.writeUInt32BE(9000, 20);
+    const h = harness({ files: { "tall.png": tall } });
+    const r = await h.call("read", { path: "tall.png" }, { vision: true });
+    expect(r.json.error).toMatchObject({ code: "image_too_large" });
+    expect(r.json.error.correction).toContain("sips -Z 2000");
+    expect(r.images).toBeUndefined();
+  });
 });

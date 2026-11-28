@@ -6,7 +6,7 @@ import { RESULT_CEILING_TOKENS, cutLine } from "../bounds";
 import { ToolError } from "../errors";
 import { hashBytes, notFound, readTextFile, splitLines, statOrNull } from "../files";
 import type { ToolHandler, ToolOutput } from "../handler";
-import { IMAGE_EXTENSIONS, IMAGE_MAX_BYTES, describeImage, imageInfo } from "../images";
+import { IMAGE_EXTENSIONS, IMAGE_MAX_BYTES, IMAGE_MAX_SIDE, describeImage, imageInfo } from "../images";
 import type { ResolvedPath } from "../workspace";
 
 export const READ_DEFAULT_LIMIT = 2000;
@@ -79,6 +79,9 @@ async function readImage(file: ResolvedPath, vision: boolean): Promise<ToolOutpu
   const bytes = await readFile(file.abs);
   const info = imageInfo(bytes);
   if (!info) throw new ToolError("not_an_image", `${file.rel} is not a PNG, JPEG, GIF or WebP image.`, "Check the file type with terminal: file, or read it as text if it is one.", false);
+  if (vision && Math.max(info.width, info.height) > IMAGE_MAX_SIDE) {
+    throw new ToolError("image_too_large", `${file.rel} is ${info.width}×${info.height} pixels, above the ${IMAGE_MAX_SIDE}-pixel limit on a side.`, `Make a smaller copy first, for example with terminal: sips -Z 2000 "${file.rel}" --out /tmp/smaller.png, then read that.`, false);
+  }
   const observed = [{ path: file.rel, hash: hashBytes(bytes) }];
   const description = describeImage(info, stat.size);
   const result = { path: file.rel, image: { media_type: info.mediaType, width: info.width, height: info.height, bytes: stat.size }, shown: vision };
