@@ -1,8 +1,52 @@
 # Socrates
 
-A coding-agent harness built around one continuous conversation. You never create or pick chats or projects: a Goal Router decides which goal (project) and task (chat) each message belongs to, and the working agent sees only that task's context.
+**One conversation for all your work.** Socrates is a coding and research agent that runs on your own computer, in your browser. You never create, name or pick chats or projects: you just talk, and Socrates works out which project and which task each message belongs to, picks the work back up with the right context, and keeps several things going at once.
 
-Socrates speaks as a thoughtful working partner: curious, candid and concise, with calm competence and a little dry wit. Its fixed working-agent prompt brings that voice to both everyday conversation and technical work.
+Socrates speaks as a thoughtful working partner: curious, candid and concise, with calm competence and a little dry wit.
+
+## What it does
+
+- **Routes every message for you.** A small, fast model reads each message and places it in the right goal (a project) and task (a thread of work), so "how's the CSV import going?" finds that work again three days and five topics later.
+- **Works on several things at once.** While Socrates works on one task, a message about something else runs beside it in a lane. A message about the work in progress is folded into it, the way you would add a thought to a colleague mid-task.
+- **Remembers.** Every exchange, tool call and file it touched is kept in a local SQLite log and searchable by meaning, so "the screenshot I sent earlier" or "the fix we did last week" is found and read again.
+- **Real tools.** Reads and edits files, runs commands and long-running terminals (dev servers, test watchers), searches your code, and uses any MCP server and Skill you add.
+- **Images.** Paste or drop screenshots and photos; ask about them now or several messages later.
+- **Two views.** Flow mode is one calm conversation with its tasks as notes around it. Standard mode shows your goals as folders of chats, each able to work at the same time.
+- **Your keys, your machine.** Bring an API key from Anthropic, OpenAI, Google Gemini, DeepSeek or OpenRouter. Everything is stored in `~/.socrates-v2` on your computer; the only thing that leaves it is what is sent to the model provider you chose.
+
+## Quick start
+
+You need **Node.js 22.13 or later** and **pnpm** (`npm install -g pnpm` or `corepack enable`), and **git**.
+
+```sh
+git clone -b socrates-v2 https://github.com/Ayushbh6/Socrates.git
+cd Socrates
+pnpm install
+pnpm socrates
+```
+
+`pnpm socrates` builds the web app, starts Socrates on `127.0.0.1:4200` and opens it in your browser. The first page asks for your name and one API key, and optionally which folders Socrates may work in. Next time, `pnpm socrates` is all you need.
+
+**Which key?** Any one provider is enough to run everything. With Anthropic only, Socrates uses Claude Sonnet for the work and Claude Haiku for routing and chat names. An Anthropic key comes from the [Claude Console](https://console.anthropic.com/) (API usage is billed separately from a Claude.ai Pro or Max subscription). An OpenRouter key also turns on voice input and the memory helper. You can add more keys and change models any time in Settings.
+
+**What it costs.** You pay your provider for the tokens used; Socrates caches prompts so later steps of a turn are cheap. Settings shows each model's price, and the Inspect page shows the cost of every call.
+
+**Where Socrates may work.** By default only in the folders you choose, and it asks before editing files or running commands; you can switch to working freely, or to full access, from the composer. Reading never asks. Commands are not sandboxed: the folder decides where a command starts, not everything it can reach, so keep approvals on for work you have not watched before.
+
+**Platforms.** Built on macOS; Linux works. Windows has not been tested. Intel Macs are not supported yet (the memory index has no build for them).
+
+**Coming from Socrates 0.1?** Its data in `~/.socrates` is left as it is. Socrates prints how to open it (`npx @socrates-ai/cli@0.1.20`) when it finds it.
+
+## Adding Skills and MCP servers
+
+Open Settings (the gear) and go to **Skills & MCP**:
+
+- **MCP servers:** **Add server** takes a local command (command, arguments, `NAME=value` environment lines) or a remote streamable-HTTP URL (with `Name: value` headers). **Paste JSON** takes the `mcpServers` block a server's instructions give for Claude Desktop, Claude Code, Cursor or VS Code. Servers are saved in `~/.socrates-v2/mcp.json` (readable only by you); the page shows the names of environment variables and headers, never their values. Like Claude Code and Codex, Socrates starts MCP servers when it starts, so a new or changed server waits for a restart: the section says **Restart needed**, and **Apply now** restarts Socrates in place when nothing is running. SSE-only servers are not supported.
+- **Skills:** **Upload Skill** takes a `SKILL.md` (any `.md` with `name` and `description` frontmatter) or a `.zip` of a Skill folder (`SKILL.md` at the top or in one folder, plus its files; at most 20 MB and 500 files). It is installed into `~/.socrates-v2/skills/<name>/` and counts from your next message, without a restart.
+
+You can also edit `mcp.json` and `skills/` by hand; `architecture/server.md` ("Skills and MCP servers") and `architecture/agent-harness.md` ("Capability sources") describe the formats.
+
+## For contributors
 
 Agents working on this repository start with [`AGENTS.md`](AGENTS.md). The design lives in [`architecture/`](architecture):
 
@@ -12,7 +56,7 @@ Agents working on this repository start with [`AGENTS.md`](AGENTS.md). The desig
 - [`observability.md`](architecture/observability.md): every model call recorded (request, reply, timing, cache, cost), the inspect page, and the live cache evaluation.
 - [`web.md`](architecture/web.md): the web app: the welcome page, flow mode (the orb, the notes, the question sidebar, the composer), standard mode (goals with their chats, chats working at once, no lane panels), approvals, tool output, settings, and how it stays in sync.
 
-## Packages
+### Packages
 
 | Package | What it holds |
 |---|---|
@@ -26,9 +70,9 @@ Agents working on this repository start with [`AGENTS.md`](AGENTS.md). The desig
 | `@socrates/retrieval` | The embedding index of Socrates' memory: LanceDB storage beside the ledger, background indexing of goals, tasks, exchanges, tool calls, capabilities and workspace files (secrets and generated files excluded), meaning search with similarity floors, and the one hybrid (reciprocal rank fusion) scoring function |
 | `@socrates/agent` | The working agent: `Socrates.handle` runs one message end to end (route, bind, agent loop per part, `FinalAnswer` validation and persistence) in the main conversation or a parallel lane, one run per task, recovery of turns a stopped process left running, context assembly in the canonical layout, three-tier history with N−1 fitting, per-turn limits, cancellation, and prompt-cache breakpoints, and compaction: history checkpoints, in-turn linearization, the failsafe, automatic rollover with handover capsules, and `<RETRIEVED_HISTORY>` |
 | `@socrates/server` (`apps/server`) | The local app server: builds the one Socrates from `~/.socrates-v2` (settings, keys, Skills, MCP servers, embedding index), interrupts turns left running at startup, and serves the session-protected HTTP API and live WebSocket on `127.0.0.1:4200`: Send, Queue and Send in a lane, live activity, per-conversation approvals, and cancel; and where Socrates may work (my folders or full access) and when it asks (ask first or work freely) |
-| `@socrates/web` (`apps/web`) | The web app the server serves: the welcome page and an onboarding page (name, API key, optional folders), flow mode with the orb and expandable task and goal notes, the question sidebar with lanes, the composer (Send, Queue, Send in a new lane, stop, approvals mode, the model and thinking-level pickers), the access menu and approval cards; the work behind each answer as Codex-style groups of plain-words rows (thinking timed, edits as diffs, commands with their output live, a status line while it waits); standard mode with goals as folders of chats, each chat working on its own (up to four at once), with a ⋯ menu per goal and chat; the terminal panel at the bottom; the full tool-output viewer; and settings for models, the chat-naming model, keys, memory search, time zone and access |
+| `@socrates/web` (`apps/web`) | The web app the server serves: the welcome page and an onboarding page (name, API key, optional folders), flow mode with the orb and expandable task and goal notes, the question sidebar with lanes, the composer (Send, Queue, Send in a new lane, stop, approvals mode, the model and thinking-level pickers), the access menu and approval cards; the work behind each answer as Codex-style groups of plain-words rows (thinking timed, edits as diffs, commands with their output live, a status line while it waits); standard mode with goals as folders of chats, each chat working on its own (up to four at once), with a ⋯ menu per goal and chat; the terminal panel at the bottom; the full tool-output viewer; and settings for models, the chat-naming model, keys, Skills and MCP servers, memory search, time zone and access |
 
-## Running Socrates
+### Running Socrates
 
 ```sh
 pnpm socrates
@@ -38,7 +82,7 @@ It builds the web app, starts the server, and opens Socrates in your browser. `p
 
 S1 is reviewed and closed in the [server-core closure report](docs/reviews/server-s1-closure.md). Run its live acceptance with `SOCRATES_ENV_FILE=.env pnpm eval:server-core`; it uses disposable data and synthetic project content. Message execution in this evaluation calls the runtime directly. S2 is closed in its [live-server report](docs/reviews/server-s2-closure.md), and A1 in the [access closure report](docs/reviews/access-a1-closure.md). `SOCRATES_ENV_FILE=.env pnpm eval:server` runs the real server process and drives it only through its API and live connection: an approval answered over the connection, the access modes (a refused edit, a folder outside the user's folders, Socrates' own data, full access working freely), access changes reaching two pages and an existing terminal, a lane beside main, a queued message, cancelling, catching up after a reconnect, recovery after the process is killed mid-turn, and a clean Ctrl-C. The web app's flow mode (W1) and standard mode with settings (W2) are built ([`web.md`](architecture/web.md)). Command process sandboxing remains deferred.
 
-## Development
+### Development
 
 Requires Node 22.13 or later (for `node:sqlite`) and pnpm. `glob` and `grep` use ripgrep: the newer of an `rg` on `PATH` and the binary bundled through `@vscode/ripgrep`. Interactive terminal sessions (`pty: true`) use `node-pty`, installed from its prebuilt binaries on macOS and Windows (pnpm is allowed to run its install script in `pnpm-workspace.yaml`); without it, terminals still run over pipes.
 

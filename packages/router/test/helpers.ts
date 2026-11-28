@@ -50,7 +50,7 @@ export const createGoal = (goal: string, task: string) => ({
 export function routerWith(store: LedgerStore, steps: ScriptedStep[], main?: ScriptedStep[]) {
   const routerModel = new ScriptedModel("test:router", steps);
   const mainModel = main ? new ScriptedModel("test:main", main) : undefined;
-  const router = new GoalRouter({ store, routerModel, ...(mainModel ? { mainModel } : {}), timeZone: TZ });
+  const router = new GoalRouter({ store, routerModel, ...(mainModel ? { mainModel } : {}), timeZone: TZ, retryDelaysMs: [0, 0] });
   return { router, routerModel, mainModel };
 }
 

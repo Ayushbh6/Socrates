@@ -1,16 +1,19 @@
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { EFFORTS, type Effort } from "@socrates/contracts";
+import { claudeModel } from "./claude-models";
 
 /**
  * What the providers say about their models (architecture/agent-harness.md,
  * "Thinking levels"): which models a provider offers for chat, and which
  * thinking levels each model accepts.
  *
- * DeepSeek and OpenRouter list each model's levels themselves. OpenAI,
- * Anthropic and Gemini do not, so their models are looked up in OpenRouter's
- * public list, which carries the same models under the provider's prefix
- * (`openai/gpt-5`, `anthropic/claude-opus-5.5`, `google/gemini-3.8-flash`).
+ * DeepSeek and OpenRouter list each model's levels themselves. OpenAI and
+ * Gemini do not, so their models are looked up in OpenRouter's public list,
+ * which carries the same models under the provider's prefix (`openai/gpt-5`,
+ * `google/gemini-3.8-flash`). Claude's levels are written down per model
+ * (claude-models.ts), because what OpenRouter lists for them is its own
+ * mapping and differs from what Anthropic's API accepts.
  * Lists are kept for ten minutes; a failed lookup is not kept.
  */
 
@@ -101,6 +104,11 @@ export function openRouterId(provider: string, model: string): string | null {
 export async function detectEfforts(provider: string, model: string, env: Record<string, string | undefined> = process.env, fetcher: Fetch = fetch): Promise<EffortLevels> {
   try {
     let found = NO_EFFORTS;
+    if (provider === "anthropic") {
+      // Claude's levels are written down per model: OpenRouter's list describes its own mapping, not Anthropic's API.
+      const caps = claudeModel(model);
+      return caps.levels.length ? withLimit({ levels: caps.levels, default: caps.default }, caps.maxOutputTokens) : NO_EFFORTS;
+    }
     if (provider === "deepseek") {
       const entry = (await deepSeekModels(env, fetcher)).find((m) => m.id === model);
       // Every DeepSeek model can also answer without thinking (`thinking: { type: "disabled" }`).

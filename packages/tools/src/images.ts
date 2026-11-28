@@ -2,6 +2,8 @@ import type { ImageData } from "@socrates/contracts";
 
 /** The largest image shown to a model; every vision provider accepts images up to this size. */
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** The longest side a model is shown: Anthropic refuses an image over 8,000 pixels on a side, failing the whole request. */
+export const IMAGE_MAX_SIDE = 8000;
 
 /** File endings read as images rather than text. */
 export const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);

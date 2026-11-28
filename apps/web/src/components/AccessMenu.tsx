@@ -76,7 +76,7 @@ export function AccessControls({ app, approvals = false, onPicking }: { app: App
           </li>
         </ul>
       )}
-      <MenuItem icon={<ShieldAlert aria-hidden />} title="Full access" detail="Any file on this Mac. Socrates' own data stays off limits." selected={full} warn onClick={() => attempt(() => store.setAccess({ scope: "full" }))} />
+      <MenuItem icon={<ShieldAlert aria-hidden />} title="Full access" detail="Any file on this computer. Socrates' own data stays off limits." selected={full} warn onClick={() => attempt(() => store.setAccess({ scope: "full" }))} />
       {approvals && (
         <>
           <p className="menu-title">How should Socrates' actions be approved?</p>

@@ -7,6 +7,7 @@ import {
   LedgerQueryInput,
   type ModelClient,
   ModelError,
+  type ModelRequest,
   type ModelResponse,
   type ModelMessage,
   type RouterDecision,
@@ -43,6 +44,8 @@ export interface GoalRouterOptions {
   semantic?: SemanticSearch;
   /** The routing model's thinking level; without it the model's own default applies. */
   effort?: Effort;
+  /** Waits before retrying a request that failed for a reason that passes (rate limit, server, network); one retry per entry. */
+  retryDelaysMs?: number[];
 }
 
 export interface RoutedPart {
@@ -124,8 +127,10 @@ export class GoalRouter {
   private readonly semantic: SemanticSearch | undefined;
   private readonly effort: Effort | undefined;
   private readonly defaultFolder: (() => string) | undefined;
+  private readonly retryDelaysMs: number[];
 
   constructor(options: GoalRouterOptions) {
+    this.retryDelaysMs = options.retryDelaysMs ?? [500, 1_500];
     this.defaultFolder = options.defaultFolder;
     this.semantic = options.semantic;
     this.effort = options.effort;
@@ -167,6 +172,11 @@ export class GoalRouter {
     // Lanes are shown with their selectors, so routing to a lane's task needs no ledger query.
     for (const n of ctx.laneSelectors.goals) seen.goals.add(n);
     for (const t of ctx.laneSelectors.tasks) seen.tasks.add(t);
+    // The directory shows each goal's and task's ref: one given back is the same place in other words, not a guess.
+    for (const entry of ctx.goals.values()) {
+      seen.goals.add(entry.goal.number);
+      for (const t of entry.tasks) seen.tasks.add(`g${entry.goal.number}/t${t.task.number}`);
+    }
     const budget: Budget = { counters: {invalidFinal: 0, invalidTools: 0, semanticErrors: 0, resultTransport: "none"}, ledgerQueries: 0, errors: [], normalized: [], messages: [{ role: "user", content: ctx.input }], trace: { userEventId: userEvent.id, laneId }, requests: 0, thought: "", ...(options.onProgress ? { progress: options.onProgress } : {}), ...(options.onThinking ? { thinking: options.onThinking } : {}) };
 
     let attempts = 1;
@@ -203,6 +213,25 @@ export class GoalRouter {
     return this.applyDecision(userEvent.id, final.route, ctx, meta);
   }
 
+  /**
+   * One request, tried again after a failure that passes (rate limit, server
+   * error, network) before it counts as a bad answer: a single 429 must not
+   * send the message to the fallback ladder.
+   */
+  private async complete(model: ModelClient, request: () => ModelRequest, restart: () => void, signal: AbortSignal | undefined): Promise<ModelResponse> {
+    for (let retry = 0; ; retry++) {
+      try {
+        const completion = model.complete(request());
+        return signal ? await abortable(completion, signal) : await completion;
+      } catch (error) {
+        const passing = error instanceof ModelError && (error.kind === "rate_limit" || error.kind === "server" || error.kind === "network");
+        if (!passing || retry >= this.retryDelaysMs.length || signal?.aborted) throw error;
+        restart();
+        await sleep(this.retryDelaysMs[retry]!, signal);
+      }
+    }
+  }
+
   /** One routing attempt on one model: tool rounds, then a validated answer with at most one repair. */
   private async attempt(
     model: ModelClient,
@@ -224,7 +253,7 @@ export class GoalRouter {
       const live = budget.thinking;
       try {
         signal?.throwIfAborted();
-        const completion = model.complete({
+        response = await this.complete(model, () => ({
           system: ROUTER_NATIVE_SYSTEM_PROMPT,
           // DeepSeek accepts a required tool only with thinking disabled ("Thinking mode does not support this tool_choice").
           ...(/^(openrouter|openai):/.test(model.id) || (/^deepseek:/.test(model.id) && this.effort === "off") ? {toolChoice: "required" as const} : {}),
@@ -237,8 +266,7 @@ export class GoalRouter {
           ...(live ? { onText: () => {}, onReasoning: (delta: string) => { streamed += delta; live(before + streamed); } } : { onReasoning: () => {} }),
           trace: { role: "router", userEventId: budget.trace.userEventId, laneId: budget.trace.laneId, step: ++budget.requests },
           ...(signal ? { signal } : {}),
-        });
-        response = signal ? await abortable(completion, signal) : await completion;
+        }), () => { streamed = ""; }, signal);
         signal?.throwIfAborted();
         const thought = (response.reasoning ?? streamed).trim();
         if (thought) {
@@ -685,4 +713,12 @@ export function splitAcknowledgment(parts: RoutedPart[]): string {
 function requestsWork(request: string): boolean {
   if (/^\s*(what|which|where|who|when|why|how|did|does|is|was|are|were|could (?:that|this|it)|can (?:that|this|it))\b/i.test(request)) return false;
   return /\b(fix|update|change|add|remove|revise|repair|regress(?:ed|ion)|retest|implement|write|create|redo|continue|resume|go back)\b/i.test(request);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() { clearTimeout(timer); signal?.removeEventListener("abort", done); resolve(); }
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }

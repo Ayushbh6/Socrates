@@ -35,7 +35,9 @@ export function taskHistory(store: LedgerStore, currentTurnId: string): History 
   const redone = store.redoneTurnIds();
   const turns = store
     .turnsForTask(current.taskId!)
-    .filter((t) => t.id !== currentTurnId && t.projectTurn < current.projectTurn && t.projectTurn > boundary && t.status !== "in_progress" && !redone.has(t.id));
+    // A message folded into a running turn is shown inside that turn (ADDED_WHILE_WORKING); as a turn of its own
+    // it would take the place of the turn that did the work as the previous exchange.
+    .filter((t) => t.id !== currentTurnId && t.projectTurn < current.projectTurn && t.projectTurn > boundary && t.status !== "in_progress" && !redone.has(t.id) && !store.steeredInto(t.id));
   return { summary, omitted, turns };
 }
 
@@ -177,7 +179,7 @@ export function generalHistoryParts(store: LedgerStore, current: Turn, timeZone:
     if (record) units.push({at: record.to, taskId: task.id, text: `task_ref: g${store.requireGoal(task.goalId).number}/t${task.number}\n${promptHistoryRecord(record)}`});
     if (omission) units.push({at: omission.to, text: omissionMarker(omission)});
     for (const t of store.turnsForTask(task.id)) {
-      if (t.projectTurn < current.projectTurn && store.requestRoot(t.userEventId).id !== store.requestRoot(current.userEventId).id && (!t.laneId || moved.has(t.id)) && t.status !== "in_progress" && t.projectTurn > boundary && (t.completedAt ?? t.createdAt) <= asOf.toISOString() && !redone.has(t.id)) units.push({at: t.projectTurn, turn: t});
+      if (t.projectTurn < current.projectTurn && store.requestRoot(t.userEventId).id !== store.requestRoot(current.userEventId).id && (!t.laneId || moved.has(t.id)) && t.status !== "in_progress" && t.projectTurn > boundary && (t.completedAt ?? t.createdAt) <= asOf.toISOString() && !redone.has(t.id) && !store.steeredInto(t.id)) units.push({at: t.projectTurn, turn: t});
     }
   }
   units.sort((a,b) => b.at-a.at);

@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { attachmentImages } from "../src/attachments";
 import { continueTask } from "../../router/test/helpers";
 import { call, contextText, final, tempDir, world } from "./helpers";
 
@@ -138,3 +140,31 @@ describe("attached images", () => {
   });
 });
 
+
+describe("attached images sent to a model", () => {
+  const attachment = (file: string, width: number, height: number, bytes: number) =>
+    ({ id: "0123456789abcdef0123456789abcdef", name: "shot.png", path: file, media_type: "image/png" as const, width, height, bytes });
+
+  it("sends a small image as it is", async () => {
+    const file = path.join(tempDir(), "small.png");
+    writeFileSync(file, png);
+    expect(await attachmentImages([attachment(file, 400, 400, png.length)])).toEqual([{ mediaType: "image/png", data: png.toString("base64") }]);
+  });
+
+  it("sends a smaller copy of an image a provider would refuse or that would make the request too large", async () => {
+    const dir = tempDir();
+    const tall = path.join(dir, "tall.png");
+    await sharp({ create: { width: 600, height: 8400, channels: 3, background: "#c33" } }).png().toFile(tall);
+    const [shrunk] = await attachmentImages([attachment(tall, 600, 8400, 1)]);
+    const meta = await sharp(Buffer.from(shrunk!.data, "base64")).metadata();
+    expect(Math.max(meta.width!, meta.height!)).toBeLessThanOrEqual(2000);
+    // Ten large attachments together stay well under a provider's request limit.
+    const noisy = path.join(dir, "noisy.png");
+    const raw = Buffer.alloc(1200 * 1000 * 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+    await sharp(raw, { raw: { width: 1200, height: 1000, channels: 3 } }).png().toFile(noisy);
+    const many = await attachmentImages(Array.from({ length: 10 }, () => attachment(noisy, 1200, 1000, 1)));
+    expect(many.reduce((n, i) => n + i.data.length, 0)).toBeLessThan(32 * 1024 * 1024);
+    expect(readFileSync(tall).length).toBeGreaterThan(0);
+  });
+});

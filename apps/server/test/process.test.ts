@@ -102,7 +102,8 @@ describe("S1 executable over real sockets", () => {
     const status = await (await request("/api/status")).json();
     expect(status).toMatchObject({ ready: false, recovered: 1, embeddings: { state: "unavailable", index: null } });
     const history = await (await request("/api/history")).json() as { items: HistoryItem[] };
-    expect(history.items[0]).toMatchObject({ message: "Saved before routing completed.", unrouted: true, parts: [] });
+    // A message the restart left unplaced is marked dropped, never shown as working forever.
+    expect(history.items[0]).toMatchObject({ message: "Saved before routing completed.", unrouted: false, dropped: expect.stringContaining("send it again"), parts: [] });
     expect(history.items[1]!.parts[0]).toMatchObject({ status: "interrupted", interrupted: "restarted", toolCalls: [{ handle: "e1", status: null }] });
     const project = path.join(tempDir(), "project");
     mkdirSync(project);

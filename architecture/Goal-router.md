@@ -392,6 +392,8 @@ The Goal Router runs on a small, fast model tier by default. The routing task is
 
 If the router's output fails validation, or the backend judges the decision low-confidence on an elliptical or compound message, the harness retries once with the main model. This mirrors the compactor's retry-then-fallback pattern.
 
+Since 2026-11-28 a router request that fails with a rate limit, a server error or a network error is sent again after `0.5` s and then `1.5` s (`retryDelaysMs`) before it counts as a failure; other errors fail at once. The `gN` and `gN/tN` refs printed in the routing directory are accepted as if `ledger_query` had returned them, so a route to a listed goal or task needs no repair round.
+
 ## Long-running goal routing
 
 A long-running goal remains one goal even when it contains hundreds of tasks and many rounds of context trimming. Goal identity follows the durable outcome, not the size of its history.

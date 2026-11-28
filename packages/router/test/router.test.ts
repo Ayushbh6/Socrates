@@ -195,6 +195,33 @@ describe("validation, repair, escalation, and fallback", () => {
     expect(result.kind === "routed" && result.escalated).toBe(true);
   });
 
+  it("tries a request again after a failure that passes, instead of falling back on one 429", async () => {
+    const { store, clock } = setup();
+    await exchange(store, "German lessons", createGoal("Ongoing German learning", "Day 1 lesson"));
+    clock.advance(3_600_000);
+    await exchange(store, "Website work", createGoal("Website X", "Checkout fix"));
+    const limited = (): never => {
+      throw new ModelError("Too many requests", "rate_limit", 429);
+    };
+    const { router, routerModel } = routerWith(store, [limited, { text: decision({ decision: "continue_current", goal_label: "current", task_decision: "continue_task", task_label: "current" }) }]);
+    const result = await router.route("and fix the checkout button colour too");
+    expect(result.kind === "routed" && !result.fallback).toBe(true);
+    expect(routerModel.requests).toHaveLength(2);
+  });
+
+  it("accepts the goal and task refs the directory shows, without a repair", async () => {
+    const { store, clock } = setup();
+    await exchange(store, "German lessons", createGoal("Ongoing German learning", "Day 1 lesson"));
+    clock.advance(3_600_000);
+    await exchange(store, "Website work", createGoal("Website X", "Checkout fix"));
+    const { router, routerModel } = routerWith(store, [
+      { text: decision({ decision: "resume_existing", goal_label: "g1", task_decision: "resume_task", task_label: "g1/t1", reason: "German" }) },
+    ]);
+    const result = await router.route("continue the German lessons");
+    expect(routerModel.requests).toHaveLength(1);
+    expect(result.kind === "routed" && result.parts[0]!.goal.number).toBe(1);
+  });
+
   it("propagates cancellation", async () => {
     const { store } = setup();
     const { router } = routerWith(store, [

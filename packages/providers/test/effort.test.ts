@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
-import { AnthropicModel, EFFORT_BODY, GeminiInteractionsModel, NO_EFFORTS, OpenAICompatibleModel, detectEfforts, listModels, openRouterId } from "../src";
+import { type Effort, ModelError, type ModelMessage } from "@socrates/contracts";
+import { AnthropicModel, EFFORT_BODY, GeminiInteractionsModel, NO_EFFORTS, OpenAICompatibleModel, detectEfforts, listModels, makeModel, openRouterId } from "../src";
 
 type Captured = { url: string; headers: Record<string, string>; body: Record<string, unknown> };
 
@@ -39,10 +40,17 @@ describe("thinking levels", () => {
     // DeepSeek can always think less or not at all; Socrates starts it low, as before.
     expect(await detectEfforts("deepseek", "deepseek-flash", env, fetcher)).toEqual({ levels: ["off", "low", "high", "max"], default: "low", maxOutputTokens: 393_216 });
     expect(await detectEfforts("deepseek", "deepseek-old", env, fetcher)).toEqual(NO_EFFORTS);
-    // Claude: Opus 5.5 cannot stop thinking, Opus 4.8 can, Haiku 4.5 has no levels.
-    expect(await detectEfforts("anthropic", "claude-opus-5-5", env, fetcher)).toEqual({ levels: ["low", "medium", "high", "xhigh", "max"], default: "high" });
-    expect((await detectEfforts("anthropic", "claude-opus-4-8", env, fetcher)).levels).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
+    // Claude's levels are written down per model, not read from OpenRouter (whose list says Opus 5.5 defaults to "high").
+    const all = ["low", "medium", "high", "xhigh", "max"];
+    const offline = fakeFetch({});
+    expect(await detectEfforts("anthropic", "claude-opus-5-5", env, offline)).toEqual({ levels: all, default: "medium", maxOutputTokens: 128_000 });
+    expect((await detectEfforts("anthropic", "claude-opus-5", env, offline)).levels).toEqual(all);
+    expect((await detectEfforts("anthropic", "claude-fable-5-2", env, offline)).levels).toEqual(all);
+    expect(await detectEfforts("anthropic", "claude-sonnet-5-5", env, offline)).toEqual({ levels: ["off", ...all], default: "high", maxOutputTokens: 128_000 });
+    expect(await detectEfforts("anthropic", "claude-haiku-5-5", env, offline)).toEqual({ levels: ["off", ...all], default: "medium", maxOutputTokens: 128_000 });
+    expect((await detectEfforts("anthropic", "claude-opus-4-8", env, offline)).levels).toEqual(["off", ...all]);
     expect(await detectEfforts("anthropic", "claude-haiku-4-5-20251001", env, fetcher)).toEqual(NO_EFFORTS);
+    expect(await detectEfforts("anthropic", "claude-unknown-9", env, fetcher)).toEqual(NO_EFFORTS);
     // OpenAI's "none" is "off".
     expect(await detectEfforts("openai", "gpt-5.1", env, fetcher)).toEqual({ levels: ["off", "low", "medium", "high"], default: "off" });
     // Gemini starts low, and its own API cannot turn thinking off.
@@ -88,6 +96,124 @@ describe("thinking levels", () => {
     await gemini.complete({ system: "s", messages: [{ role: "user", content: "hi" }] });
     await gemini.complete({ system: "s", messages: [{ role: "user", content: "hi" }], effort: "high" });
     expect(asked.map((c) => (c.body.generation_config as { thinking_level: string }).thinking_level)).toEqual(["low", "high"]);
+  });
+});
+
+describe("Claude thinking per model", () => {
+  const reply = { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } };
+  const ask = async (model: string, effort?: Effort) => {
+    const sent: Captured[] = [];
+    await new AnthropicModel({ model, client: new Anthropic({ apiKey: "test", maxRetries: 0, fetch: fakeFetch({ "": reply }, sent) }) })
+      .complete({ system: "s", messages: [{ role: "user", content: "hi" }], ...(effort ? { effort } : {}) });
+    const { thinking, output_config } = sent[0]!.body;
+    return { thinking, output_config, beta: sent[0]!.headers["anthropic-beta"] ?? "" };
+  };
+  const drop = { prefix_mismatch_behavior: "drop_block" };
+
+  it("turns thinking off in each model's own way, and never where it cannot stop", async () => {
+    // Sonnet 5.5 refuses "disabled": its off is between_tools, alone, with no effort (so never xhigh or max) and no binding.
+    expect(await ask("claude-sonnet-5-5", "off")).toEqual({ thinking: { type: "between_tools" }, output_config: undefined, beta: "server-side-fallback-2026-07-01" });
+    // Haiku 5.5 takes "disabled", again without an effort above its default.
+    expect(await ask("claude-haiku-5-5", "off")).toEqual({ thinking: { type: "disabled" }, output_config: undefined, beta: "" });
+    // Opus 5.5 always thinks: "off" becomes its weakest level.
+    expect(await ask("claude-opus-5-5", "off")).toEqual({ thinking: { type: "adaptive", display: "summarized", block_binding: drop }, output_config: { effort: "low" }, beta: "server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01" });
+    expect((await ask("claude-fable-5-2", "off")).output_config).toEqual({ effort: "low" });
+    expect((await ask("claude-opus-5", "off")).thinking).toEqual({ type: "adaptive", display: "summarized" });
+  });
+
+  it("sends a level the model knows, the nearest one otherwise, and none to Haiku 4.5", async () => {
+    expect(await ask("claude-sonnet-5-5", "max")).toEqual({ thinking: { type: "adaptive", display: "summarized", block_binding: drop }, output_config: { effort: "max" }, beta: "server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01" });
+    expect((await ask("claude-haiku-5-5", "minimal")).output_config).toEqual({ effort: "low" });
+    expect((await ask("claude-sonnet-4-6", "xhigh")).output_config).toEqual({ effort: "high" });
+    expect(await ask("claude-haiku-4-5", "low")).toEqual({ thinking: undefined, output_config: undefined, beta: "" });
+    expect(await ask("claude-haiku-4-5", "off")).toEqual({ thinking: undefined, output_config: undefined, beta: "" });
+    // With no level, preserved-thinking models still get the binding; the others get nothing.
+    expect(await ask("claude-haiku-5-5")).toEqual({ thinking: { type: "adaptive", block_binding: drop }, output_config: undefined, beta: "thinking-binding-controls-2026-08-01" });
+    expect(await ask("claude-opus-4-8")).toEqual({ thinking: undefined, output_config: undefined, beta: "" });
+  });
+
+  it("offers the refusal fallback where its default form is accepted", async () => {
+    for (const model of ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]) expect((await ask(model)).beta).toContain("server-side-fallback-2026-07-01");
+    for (const model of ["claude-haiku-5-5", "claude-haiku-4-5", "claude-mythos-5-2"]) expect((await ask(model)).beta).not.toContain("server-side-fallback");
+  });
+});
+
+describe("Claude history edits and preserved thinking", () => {
+  // Socrates rewrites messages[0] (capabilities) and swaps tools mid-turn; earlier thinking is replayed after that edit.
+  const history: ModelMessage[] = [
+    { role: "user", content: "<ACTIVE_CAPABILITIES>skill: pdf</ACTIVE_CAPABILITIES> go" },
+    { role: "assistant", content: "", toolCalls: [{ id: "t1", name: "read", input: {} }], raw: { provider: "anthropic", content: [{ type: "thinking", thinking: "", signature: "sig" }, { type: "tool_use", id: "t1", name: "read", input: {} }] } },
+    { role: "tool", toolCallId: "t1", toolName: "read", content: "file" },
+  ];
+  const ok = { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "done" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } };
+  const bound = { type: "error", error: { type: "invalid_request_error", message: "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"." } };
+  /** Answers 400 to any request that still replays a thinking block, as an enforced account does after an edit. */
+  const enforced = (sent: Captured[]) => (async (url: string | URL | Request, init?: RequestInit) => {
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+    const body = JSON.parse(String(init?.body));
+    sent.push({ url: String(url), headers, body });
+    const replaysThinking = JSON.stringify(body.messages).includes('"type":"thinking"');
+    const dropping = body.thinking?.block_binding?.prefix_mismatch_behavior === "drop_block";
+    if (replaysThinking && !dropping) return new Response(JSON.stringify(bound), { status: 400, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ ...ok, ...(dropping ? { input_transformations: [{ type: "thinking_dropped", path: "messages.1.content.0", reason: "prefix_binding_mismatch" }] } : {}) }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  it("asks the API to drop thinking an edit invalidated, and reports what it dropped", async () => {
+    const sent: Captured[] = [];
+    const res = await new AnthropicModel({ model: "claude-sonnet-5-5", client: new Anthropic({ apiKey: "test", maxRetries: 0, fetch: enforced(sent) }) })
+      .complete({ system: "s", messages: history, effort: "medium" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.headers["anthropic-beta"]).toContain("thinking-binding-controls-2026-08-01");
+    expect((sent[0]!.body.thinking as { block_binding: unknown }).block_binding).toEqual({ prefix_mismatch_behavior: "drop_block" });
+    // The replayed block itself goes back unchanged; the API decides what to drop.
+    expect((sent[0]!.body.messages as { content: unknown }[])[1]!.content).toEqual((history[1] as { raw: { content: unknown } }).raw.content);
+    expect(res.text).toBe("done");
+    expect(res.meta?.input_transformations).toEqual([{ type: "thinking_dropped", path: "messages.1.content.0", reason: "prefix_binding_mismatch" }]);
+  });
+
+  it("with thinking off, which cannot carry the binding, asks once more without earlier thinking", async () => {
+    for (const model of ["claude-sonnet-5-5", "claude-haiku-5-5"]) {
+      const sent: Captured[] = [];
+      const res = await new AnthropicModel({ model, client: new Anthropic({ apiKey: "test", maxRetries: 0, fetch: enforced(sent) }) })
+        .complete({ system: "s", messages: history, effort: "off" });
+      expect(sent).toHaveLength(2);
+      expect((sent[0]!.body.thinking as { block_binding?: unknown }).block_binding).toBeUndefined();
+      expect((sent[1]!.body.messages as { content: unknown }[])[1]!.content).toEqual([{ type: "tool_use", id: "t1", name: "read", input: {} }]);
+      expect(res.text).toBe("done");
+      expect(res.meta?.thinking_stripped).toBe(true);
+    }
+  });
+
+  it("does not retry other bad requests", async () => {
+    const sent: Captured[] = [];
+    const failing = (async (url: string | URL | Request, init?: RequestInit) => {
+      sent.push({ url: String(url), headers: {}, body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "max_tokens: too large" } }), { status: 400, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const err = await new AnthropicModel({ model: "claude-sonnet-5-5", client: new Anthropic({ apiKey: "test", maxRetries: 0, fetch: failing }) })
+      .complete({ system: "s", messages: history, effort: "off" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ModelError);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe("Anthropic credentials", () => {
+  it("sends ANTHROPIC_AUTH_TOKEN as a bearer token and an API key as x-api-key", async () => {
+    const reply = { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } };
+    const viaToken: Captured[] = [];
+    const tokenModel = makeModel("anthropic", "claude-haiku-5-5", { ANTHROPIC_AUTH_TOKEN: "tok" }) as AnthropicModel;
+    const tokenClient = (tokenModel as unknown as { client: Anthropic }).client.withOptions({ fetch: fakeFetch({ "": reply }, viaToken), maxRetries: 0 });
+    await new AnthropicModel({ model: "claude-haiku-5-5", client: tokenClient }).complete({ system: "s", messages: [{ role: "user", content: "hi" }] });
+    expect(viaToken[0]!.headers.authorization).toBe("Bearer tok");
+    expect(viaToken[0]!.headers["x-api-key"]).toBeUndefined();
+
+    const viaKey: Captured[] = [];
+    const keyModel = makeModel("anthropic", "claude-haiku-5-5", { ANTHROPIC_API_KEY: "key", ANTHROPIC_AUTH_TOKEN: "tok" }) as AnthropicModel;
+    const keyClient = (keyModel as unknown as { client: Anthropic }).client.withOptions({ fetch: fakeFetch({ "": reply }, viaKey), maxRetries: 0 });
+    await new AnthropicModel({ model: "claude-haiku-5-5", client: keyClient }).complete({ system: "s", messages: [{ role: "user", content: "hi" }] });
+    expect(viaKey[0]!.headers["x-api-key"]).toBe("key");
+    expect(viaKey[0]!.headers.authorization).toBeUndefined();
   });
 });
 

@@ -710,6 +710,30 @@ export class LedgerStore {
     this.appendEvent("clarification_reply_failed", {answer_event_id: answerEventId, reason}, {turn_id: p.reply_to});
   }
 
+  /**
+   * After a restart: every message that was saved but never placed in a task
+   * (it was routing, waiting its turn or queued in a lane when the app
+   * stopped) will not run, so it is marked dropped instead of showing as
+   * working forever. Replies to routing questions are recovered separately.
+   */
+  dropUnplacedMessages(reason = "Socrates restarted before this message was placed. Please send it again."): number {
+    const dropped = new Set(this.listEvents({ type: "message_dropped" }).map(e => (e.payload as EventPayloads["message_dropped"]).user_event_id));
+    let count = 0;
+    for (const e of this.listEvents({ type: "user_message" })) {
+      const p = e.payload as EventPayloads["user_message"];
+      if (p.reply_to || dropped.has(e.id) || this.turnsForUserEvent(e.id).length) continue;
+      this.appendEvent("message_dropped", { user_event_id: e.id, reason });
+      count++;
+    }
+    return count;
+  }
+
+  /** Why a saved message never ran, when it was dropped. */
+  droppedReason(userEventId: string): string | null {
+    const e = this.listEvents({ type: "message_dropped" }).find(d => (d.payload as EventPayloads["message_dropped"]).user_event_id === userEventId);
+    return e ? (e.payload as EventPayloads["message_dropped"]).reason : null;
+  }
+
   recoverClarificationReplies(): void {
     for (const q of this.clarifications()) if (q.state === "resuming" && q.answerEventId) this.failClarificationReply(q.answerEventId, "The app restarted before routing finished. Please send your reply again.");
   }
@@ -960,7 +984,7 @@ export class LedgerStore {
       case "work_memory_step": break;
       case "turn_redone": if (e.turn_id) this.unprojectWorkMemoryOf(e.turn_id); break;
       case "file_changed": case "terminal_started": case "approval_decided": case "history_omitted": case "agent_warning": case "agent_message": case "anchor_question": case "anchor_decided":
-      case "note_outcome": case "context_diagnostics": case "mcp_tools_listed": case "skill_shelf_frozen": case "clarification_cancelled": case "clarification_reply_failed": case "general_day_set": break;
+      case "note_outcome": case "context_diagnostics": case "mcp_tools_listed": case "skill_shelf_frozen": case "clarification_cancelled": case "clarification_reply_failed": case "message_dropped": case "general_day_set": break;
       default: throw new StoreError(`Unsupported event type: ${e.type}`);
     }
   }

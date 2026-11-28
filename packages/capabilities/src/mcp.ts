@@ -7,7 +7,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { abortable } from "@socrates/shared";
 import type { ImageData, McpToolSnapshot } from "@socrates/contracts";
 import type { LedgerStore } from "@socrates/store";
-import { type Availability, IMAGE_MAX_BYTES, MCP_IMAGES_MAX, type McpCallResult, imageInfo } from "@socrates/tools";
+import { type Availability, IMAGE_MAX_BYTES, IMAGE_MAX_SIDE, MCP_IMAGES_MAX, type McpCallResult, imageInfo } from "@socrates/tools";
 import type { McpServerConfig } from "./mcp-config";
 
 /** How long connecting and the first tools/list may take. */
@@ -185,7 +185,7 @@ type CallToolResult = Awaited<ReturnType<Client["callTool"]>>;
 
 /**
  * The result's image blocks a model can be shown: a PNG, JPEG, GIF or WebP
- * (its bytes decide, not the declared type) up to IMAGE_MAX_BYTES, the first
+ * (its bytes decide, not the declared type) up to IMAGE_MAX_BYTES and IMAGE_MAX_SIDE, the first
  * MCP_IMAGES_MAX of them. Others stay the descriptive line `renderResult` writes.
  */
 export function resultImages(result: CallToolResult): ImageData[] {
@@ -194,7 +194,7 @@ export function resultImages(result: CallToolResult): ImageData[] {
     if (block.type !== "image" || typeof block.data !== "string" || images.length >= MCP_IMAGES_MAX) continue;
     const bytes = Buffer.from(block.data, "base64");
     const info = bytes.length <= IMAGE_MAX_BYTES ? imageInfo(bytes) : null;
-    if (info) images.push({ mediaType: info.mediaType, data: block.data });
+    if (info && Math.max(info.width, info.height) <= IMAGE_MAX_SIDE) images.push({ mediaType: info.mediaType, data: block.data });
   }
   return images;
 }
