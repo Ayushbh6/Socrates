@@ -39,7 +39,7 @@ const base = path.join(root, ".socrates/evals");
 mkdirSync(base, { recursive: true });
 
 const MESSAGES = {
-  a: "In the Socrates repo at ~/Documents/Work/Ayush-Personal/Socrates, read architecture/Goal-router.md and list its level-2 section headings (the lines starting with '## ') in order, as a numbered list.",
+  a: `In the Socrates repo at ${root}, read architecture/Goal-router.md and list its level-2 section headings (the lines starting with '## ') in order, as a numbered list.`,
   b: "Also, while that runs: what date is next Monday?",
   c: "For that headings list, add the line number of each heading next to it.",
   d: "How is the headings list going?",
