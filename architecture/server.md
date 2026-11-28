@@ -21,7 +21,7 @@ Everything lives in one folder, `~/.socrates-v2` unless `SOCRATES_HOME` names an
 | `settings.json` | the user's choices (see "Settings") |
 | `attachments/` | images the user attached to messages, named by content hash (see "Attachments") |
 | `.env` | API keys, mode `600` |
-| `skills/`, `mcp.json` | global Skills and MCP servers |
+| `skills/`, `mcp.json` | global Skills (one folder each) and MCP servers (`mcpServers` JSON, mode `600`), both editable in Settings > Skills & MCP (see "Skills and MCP servers") |
 | `logs/server.log` | diagnostics; one previous log of up to 5 MB is kept |
 | `standard.json` | the number of the goal standard mode shows as its plain "Chats", made with the first chat outside a goal |
 | `terminal-tabs.json` | atomically saved terminal metadata, restored as stopped tabs, with the id of each tab's last saved output; no environment variables |
@@ -83,7 +83,7 @@ The `access` setting is the harness's access policy (`agent-harness.md`, "Access
 
 | Field | Values | Meaning |
 |---|---|---|
-| `scope` | `folders` (default), `full` | `folders`: file and command tools work freely only in `folders`, and any other path asks first; `full`: anywhere on the Mac |
+| `scope` | `folders` (default), `full` | `folders`: file and command tools work freely only in `folders`, and any other path asks first; `full`: anywhere on the computer |
 | `folders` | real folder paths, at most `50` | validated like a working folder (an existing directory, never the disk, the home folder, or Socrates' data, Socrates 0.1's included), stored by real path without duplicates; a missing folder or changed alias matches nothing. The limit also applies after automatically adding a working folder |
 | `approvals` | `ask` (default), `auto` | `ask`: every edit, patch, command and changing MCP call waits for the user's approval; reading never asks. `auto`: none of them asks. Socrates' own project notes are not files in the project: they are written with `work_memory`, which never asks (`agent-harness.md`, "Work memory") |
 
@@ -139,6 +139,13 @@ API responses are JSON. A failure, including an unknown route, is `{ "error": { 
 | `GET`, `POST /api/workspaces` | the workspaces; `POST { path }` adds one |
 | `GET /api/observe/…` | the model-call log joined with the ledger, for the inspect console: `summary`, `series`, `recent`, `costly`, `questions`, `questions/:id`, `questions/:id/trace`, `calls/:id`, `prices`; and a read-only look into the ledger and call databases: `db`, `db/:db/:table`, `db/:db/:table/:rowid` (`observability.md`). `unavailable` (503) when the call log could not be opened |
 | `GET /api/folders?path=` | a folder's visible subfolders (default: the home folder), for choosing a workspace |
+| `GET /api/mcp` | the MCP servers in `mcp.json` as written (see "Skills and MCP servers"): `{ servers, removed, pending, problems, canApply }`; environment variable and header names only, never their values |
+| `PUT`, `DELETE /api/mcp/:name` | add or replace one server (`{ transport: "stdio", command, args, env }` or `{ transport: "http", url, headers }`; `null` keeps a saved value), or remove it (204; `not_found`). Answers the new listing |
+| `POST /api/mcp/import { json }` | add every server of a pasted configuration, or none: `{ added, replaced, ignored }` and the listing |
+| `POST /api/capabilities/apply` | rebuild Socrates now so MCP changes take effect; `busy` while anything works |
+| `GET /api/skills` | the installed Skills `{ skills: [{ name, description, files }], problems }` |
+| `POST /api/skills?filename=…&replace=true` | install one Skill from the body's bytes (`application/octet-stream`): a `.md` or a `.zip`. `exists` (409) for a name already installed unless `replace=true` |
+| `DELETE /api/skills/:name` | remove an installed Skill (204; `not_found`) |
 
 ## History
 
@@ -151,6 +158,18 @@ The response also carries its snapshot `seq`; each item carries `throughSeq`, or
 ## Attachments
 
 The composer stores each image the user attaches before the message is sent (`POST /api/attachments`): a PNG, JPEG, GIF or WebP image up to `5` MB, checked by its header, saved readable only by the user as `attachments/<hash>.<ext>`, so the same image is stored once. The message then names its images by id and the user's file name (only the name's last part, without control characters). The saved message keeps each image's id, name, stored path, format and pixel size; the working agent is shown them, or told their names when its model cannot see, and every later turn keeps their paths (`agent-harness.md`, "Images"). Pages never learn the stored path; they show an image from `GET /api/attachments/:id`. The router is told a message has images, by name, and so is its recent history. A message may be only images: its text is saved exactly as sent, even when empty (`agent-harness.md`, "Images").
+
+## Skills and MCP servers
+
+Settings > Skills & MCP (`web.md`) changes the two capability sources in the data folder (`agent-harness.md`, "Capability sources"); `apps/server/src/capabilities.ts` holds the file handling. Every route is behind the session like the rest of the API. Asking Socrates in a chat to install something is not part of it.
+
+**MCP servers** are entries of `mcp.json` in the common `mcpServers` shape, the one Claude Desktop also reads. The page adds or replaces one server by name (letters, digits, `-` and `_`, at most 64, so its tools' catalog names stay `name.tool`): a local command (`command`, `args`, `env`, optional absolute `cwd`), written as `{ command, args, env }`, or a remote streamable-HTTP address (`url`, `headers`), written as `{ "type": "http", url, headers }`. Names and shapes are checked with zod: environment names are shell identifiers, header names are HTTP tokens and their values one line, the address is `http(s)`. A pasted configuration may be `{ "mcpServers": {…} }` (Claude Desktop, Claude Code, Cursor), `{ "servers": {…} }` (VS Code) or a bare `{ "name": {…} }`; `type` may be `stdio`, `http` or `streamable-http`, `serverUrl` and `httpUrl` are read as `url`, values that are not strings in `env` and `headers` become strings, and other fields (`autoApprove`, `timeout`…) are dropped and reported as `ignored`. SSE servers are refused with a pointer to the streamable address, and an entry without a name is refused; one bad entry refuses the whole paste. `${NAME}` references are kept as written and expanded when the catalog opens, as before.
+
+The file is written whole and atomically (an exclusive temporary file renamed over it, mode `600`, as `settings.json` and `.env` are); entries the page did not touch are kept as they were, unknown fields included. A `mcp.json` that is not valid JSON, or is a symbolic link, is never overwritten: the change is refused with the reason. The listing reads the file as written, so `${NAME}` stays a reference: each server's name, transport, command and arguments or address, the names of its environment variables and headers (never their values), `disabled`, `needs` (referenced variables that are not set), and `state`. Arguments and addresses that look like secrets (`--token=…`, the value after `--api-key`, `sk-…`/`ghp_…`-style tokens, user information and `key`/`token`/`secret` query values) are masked and flagged `argsHidden`/`urlHidden`; an edit sends `null` for a masked field, or for a saved variable or header it leaves empty, and the saved value is kept. An entry that cannot be used is listed with its `problem`.
+
+MCP servers start from `mcp.json` when the catalog opens, at startup or when Socrates is rebuilt, so a change does not reach a running Socrates. The listing compares the file (expanded as the catalog would) with the servers this runtime opened: `state` is `loaded` (with its `availability` and tool count), `new` or `changed`; `removed` names servers taken out that still run; `pending` is true while any differ. **Apply now** (`POST /api/capabilities/apply`) uses the same idle-only rebuild as a settings or key change (see "Startup"), which closes the old catalog's servers and opens the file again; while any conversation, chat or lane works it is refused with `busy`, and `canApply` says so in advance. Restarting the server applies it too.
+
+**Skills** are folders `skills/<name>/SKILL.md`. An uploaded `.md` (at most 1 MB, UTF-8) becomes `skills/<name>/SKILL.md`; a `.zip` (at most 20 MB) must hold `SKILL.md` at its top or inside one top-level folder, and that folder's files come with it (`__MACOSX/` and `.DS_Store` are skipped). The name is the frontmatter `name`; without one it is made from the top-level folder or the file name and written into the frontmatter. A `description` is required. The zip reader (`apps/server/src/zip.ts`, no dependency) refuses absolute paths and drive letters, any `..` segment (backslashes count as separators), duplicate names, symbolic links and other special files, encryption, ZIP64 and split archives, methods other than stored and deflate, more than 500 files, and more than 20 MB unpacked: sizes are checked against what inflating produces, bounded by the declared size, and every entry's CRC is verified. The files are written into a hidden `skills/.install-<id>/` folder (folders `700`, files `600`, never following an existing path), checked as the scanner would check them, and moved into place whole; a Skill of the same name (compared without case, as macOS does) is replaced only with `replace=true`. Remove moves the folder aside, then deletes it. Skills are rescanned before every turn, and the server also rescans them (without starting any server) and schedules indexing after an install or removal, so a Skill counts from the next message without a restart.
 
 ## Live connection
 

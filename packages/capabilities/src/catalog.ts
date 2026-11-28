@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { LedgerStore } from "@socrates/store";
-import { mcpCatalogName, type CapabilityCatalog, type CatalogEntry, type LoadedMcpTool, type LoadedSkill, type McpCallResult } from "@socrates/tools";
+import { type Availability, mcpCatalogName, type CapabilityCatalog, type CatalogEntry, type LoadedMcpTool, type LoadedSkill, type McpCallResult } from "@socrates/tools";
 import { McpServer } from "./mcp";
-import { readMcpConfig } from "./mcp-config";
+import { type McpServerConfig, readMcpConfig } from "./mcp-config";
 import { type InstalledSkill, loadSkill, scanSkills } from "./skills";
 
 /** MCP tool descriptions in the catalog are bounded; the live schema arrives only on activation. */
@@ -72,6 +72,22 @@ export class InstalledCatalog implements CapabilityCatalog {
     const known = this.options.store.mcpToolSnapshots();
     await Promise.allSettled(this.servers.filter((s) => !known.has(s.name) && s.availability() === "available").map((s) => s.connect(signal)));
     signal?.throwIfAborted();
+  }
+
+  /**
+   * Rescan only the Skills folder, without reaching any server: Settings
+   * calls it after installing or removing a Skill, so search and the index
+   * see the change before the next turn's own rescan.
+   */
+  rescanSkills(): void {
+    const scan = scanSkills(path.join(this.home, "skills"));
+    for (const problem of scan.problems) this.options.log?.(problem);
+    this.skills = scan.skills;
+  }
+
+  /** The servers this catalog was opened with (values expanded: never send them to a page), with their state and tool count. */
+  serverStates(): { config: McpServerConfig; availability: Availability; tools: number }[] {
+    return this.servers.map((s) => ({ config: s.config, availability: s.availability(), tools: s.tools.length }));
   }
 
   entries(): CatalogEntry[] {

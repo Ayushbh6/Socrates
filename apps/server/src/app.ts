@@ -13,6 +13,7 @@ import { IMAGE_MAX_BYTES, ToolError } from "@socrates/tools";
 import { z } from "zod";
 import { AttachmentError, findAttachment, storeAttachment, viewOf } from "./attachments";
 import { describeCall } from "./calls";
+import { CapabilityError, SKILL_UPLOAD_MAX_BYTES, importMcpServers, installSkill, listSkills, putMcpServer, removeMcpServer, removeSkill } from "./capabilities";
 import { KEY_NAMES, KeyError } from "./keys";
 import { LiveHub } from "./live";
 import { CALL_RETENTION_DAYS, type Runtime, RuntimeBusyError, SettingsError, TranscriptionError } from "./runtime";
@@ -68,6 +69,7 @@ export async function buildServer({ runtime, token, replayMax, webRoot = WEB_ROO
     if (error instanceof z.ZodError) return reply.code(400).send(problem("invalid_request", error.issues.map((i) => `${i.path.join(".") || "request"}: ${i.message}`).join("; ")));
     if (error instanceof ToolError || error instanceof TerminalPanelError) return reply.code(400).send(problem(error.code, error.message));
     if (error instanceof RuntimeBusyError) return reply.code(409).send(problem("busy", error.message));
+    if (error instanceof CapabilityError) return reply.code(error.code === "not_found" ? 404 : error.code === "exists" ? 409 : 400).send(problem(error.code, error.message));
     if (error instanceof KeyError || error instanceof FolderError || error instanceof SettingsError || error instanceof AttachmentError || error instanceof DbError) return reply.code(400).send(problem("invalid_request", error.message));
     const status = (error as { statusCode?: number }).statusCode;
     if ((error as { code?: string }).code === "FST_ERR_CTP_INVALID_JSON_BODY") return reply.code(400).send(problem("invalid_request", "The request body must be valid JSON."));
@@ -173,6 +175,42 @@ export async function buildServer({ runtime, token, replayMax, webRoot = WEB_ROO
   });
   app.delete("/api/keys/:name", async (request, reply) => {
     await runtime.setKey((request.params as { name: string }).name, null);
+    return reply.code(204).send();
+  });
+
+  // Skills and MCP servers (architecture/server.md, "Skills and MCP servers"). Env and header values never come back.
+  const mcpView = () => ({ ...runtime.mcpServers(), canApply: !runtime.busy() });
+  const serverName = (request: { params: unknown }) => z.object({ name: z.string().min(1).max(200) }).parse(request.params).name;
+  app.get("/api/mcp", async () => mcpView());
+  app.put("/api/mcp/:name", async (request) => {
+    const { replaced } = putMcpServer(runtime.mcpFile, serverName(request), request.body);
+    return { replaced, ...mcpView() };
+  });
+  app.delete("/api/mcp/:name", async (request, reply) => {
+    removeMcpServer(runtime.mcpFile, serverName(request));
+    return reply.code(204).send();
+  });
+  app.post("/api/mcp/import", async (request) => {
+    const { json } = z.object({ json: z.string().min(1).max(200_000) }).strict().parse(request.body);
+    return { ...importMcpServers(runtime.mcpFile, json), ...mcpView() };
+  });
+  // The same idle-only rebuild as a settings or key change; `busy` while anything works.
+  app.post("/api/capabilities/apply", async () => {
+    await runtime.applyCapabilities();
+    return mcpView();
+  });
+  app.get("/api/skills", async () => listSkills(runtime.config.home));
+  app.addContentTypeParser(["application/octet-stream", "application/zip", "application/x-zip-compressed", "text/markdown", "text/x-markdown"], { parseAs: "buffer", bodyLimit: SKILL_UPLOAD_MAX_BYTES }, (_request, body, done) => done(null, body));
+  app.post("/api/skills", async (request) => {
+    const { filename, replace } = z.object({ filename: z.string().trim().min(1).max(255), replace: z.enum(["true", "false"]).optional() }).strict().parse(request.query);
+    if (!Buffer.isBuffer(request.body) || !request.body.length) throw new CapabilityError("invalid_request", "The file is empty.");
+    const installed = installSkill(runtime.config.home, filename, request.body, { replace: replace === "true" });
+    runtime.skillsChanged();
+    return installed;
+  });
+  app.delete("/api/skills/:name", async (request, reply) => {
+    removeSkill(runtime.config.home, serverName(request));
+    runtime.skillsChanged();
     return reply.code(204).send();
   });
 

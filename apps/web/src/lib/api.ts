@@ -1,3 +1,4 @@
+import type { McpList, McpServerInput, SkillList } from "./capabilities";
 import type { CallDetail, CallRow, DataOverview, DbPage, DeciderStats, DbRow, PriceRow, QuestionDetail, QuestionRow, Range, RouterStats, SeriesData, Summary, TerminalOutputStats, Trace } from "./observe";
 import type { Access, ArchivedView, AttachmentView, Evidence, Folders, GoalView, History, HistoryItem, LedgerStatus, ListedModel, MemoryKind, MemoryView, Provider, Settings, Status, WorkMemoryGoalView } from "./types";
 
@@ -36,8 +37,24 @@ async function transcribe(audio: Blob, signal?: AbortSignal): Promise<{ text: st
   return data as { text: string; seconds: number | null };
 }
 
+/** Install one Skill from a .md or .zip (architecture/server.md, "Skills and MCP servers"); `replace` replaces one of the same name. */
+async function uploadSkill(file: Blob, filename: string, replace = false): Promise<{ name: string; replaced: boolean; files: number }> {
+  const response = await fetch(`/api/skills?filename=${encodeURIComponent(filename)}${replace ? "&replace=true" : ""}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, data?.error?.code ?? "failed", data?.error?.message ?? "The Skill could not be installed.");
+  return data;
+}
+
 export const api = {
   transcribe,
+  uploadSkill,
+  skills: () => call<SkillList>("GET", "/api/skills"),
+  removeSkill: (name: string) => call<null>("DELETE", `/api/skills/${encodeURIComponent(name)}`),
+  mcp: () => call<McpList>("GET", "/api/mcp"),
+  putMcp: (name: string, server: McpServerInput) => call<McpList & { replaced: boolean }>("PUT", `/api/mcp/${encodeURIComponent(name)}`, server),
+  removeMcp: (name: string) => call<null>("DELETE", `/api/mcp/${encodeURIComponent(name)}`),
+  importMcp: (json: string) => call<McpList & { added: string[]; replaced: string[]; ignored: string[] }>("POST", "/api/mcp/import", { json }),
+  applyCapabilities: () => call<McpList>("POST", "/api/capabilities/apply"),
   terminalFolder: (goal?: number) => call<{ cwd: string }>("GET", `/api/terminals/folder${goal ? `?goal=${goal}` : ""}`),
   createTerminal: (input: { cwd?: string; goal?: number; task?: number; name?: string }) => call<{ id: string }>("POST", "/api/terminals", input),
   terminalAction: (id: string, action: "stop" | "restart" | "close" | "rename", name?: string) => call<{ id: string }>("POST", `/api/terminals/${encodeURIComponent(id)}`, { action, ...(name ? { name } : {}) }),

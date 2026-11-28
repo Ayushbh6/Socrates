@@ -37,6 +37,15 @@ pnpm socrates
 
 **Coming from Socrates 0.1?** Its data in `~/.socrates` is left as it is. Socrates prints how to open it (`npx @socrates-ai/cli@0.1.20`) when it finds it.
 
+## Adding Skills and MCP servers
+
+Open Settings (the gear) and go to **Skills & MCP**:
+
+- **MCP servers:** **Add server** takes a local command (command, arguments, `NAME=value` environment lines) or a remote streamable-HTTP URL (with `Name: value` headers). **Paste JSON** takes the `mcpServers` block a server's instructions give for Claude Desktop, Claude Code, Cursor or VS Code. Servers are saved in `~/.socrates-v2/mcp.json` (readable only by you); the page shows the names of environment variables and headers, never their values. Like Claude Code and Codex, Socrates starts MCP servers when it starts, so a new or changed server waits for a restart: the section says **Restart needed**, and **Apply now** restarts Socrates in place when nothing is running. SSE-only servers are not supported.
+- **Skills:** **Upload Skill** takes a `SKILL.md` (any `.md` with `name` and `description` frontmatter) or a `.zip` of a Skill folder (`SKILL.md` at the top or in one folder, plus its files; at most 20 MB and 500 files). It is installed into `~/.socrates-v2/skills/<name>/` and counts from your next message, without a restart.
+
+You can also edit `mcp.json` and `skills/` by hand; `architecture/server.md` ("Skills and MCP servers") and `architecture/agent-harness.md` ("Capability sources") describe the formats.
+
 ## For contributors
 
 Agents working on this repository start with [`AGENTS.md`](AGENTS.md). The design lives in [`architecture/`](architecture):
@@ -61,7 +70,7 @@ Agents working on this repository start with [`AGENTS.md`](AGENTS.md). The desig
 | `@socrates/retrieval` | The embedding index of Socrates' memory: LanceDB storage beside the ledger, background indexing of goals, tasks, exchanges, tool calls, capabilities and workspace files (secrets and generated files excluded), meaning search with similarity floors, and the one hybrid (reciprocal rank fusion) scoring function |
 | `@socrates/agent` | The working agent: `Socrates.handle` runs one message end to end (route, bind, agent loop per part, `FinalAnswer` validation and persistence) in the main conversation or a parallel lane, one run per task, recovery of turns a stopped process left running, context assembly in the canonical layout, three-tier history with N−1 fitting, per-turn limits, cancellation, and prompt-cache breakpoints, and compaction: history checkpoints, in-turn linearization, the failsafe, automatic rollover with handover capsules, and `<RETRIEVED_HISTORY>` |
 | `@socrates/server` (`apps/server`) | The local app server: builds the one Socrates from `~/.socrates-v2` (settings, keys, Skills, MCP servers, embedding index), interrupts turns left running at startup, and serves the session-protected HTTP API and live WebSocket on `127.0.0.1:4200`: Send, Queue and Send in a lane, live activity, per-conversation approvals, and cancel; and where Socrates may work (my folders or full access) and when it asks (ask first or work freely) |
-| `@socrates/web` (`apps/web`) | The web app the server serves: the welcome page and an onboarding page (name, API key, optional folders), flow mode with the orb and expandable task and goal notes, the question sidebar with lanes, the composer (Send, Queue, Send in a new lane, stop, approvals mode, the model and thinking-level pickers), the access menu and approval cards; the work behind each answer as Codex-style groups of plain-words rows (thinking timed, edits as diffs, commands with their output live, a status line while it waits); standard mode with goals as folders of chats, each chat working on its own (up to four at once), with a ⋯ menu per goal and chat; the terminal panel at the bottom; the full tool-output viewer; and settings for models, the chat-naming model, keys, memory search, time zone and access |
+| `@socrates/web` (`apps/web`) | The web app the server serves: the welcome page and an onboarding page (name, API key, optional folders), flow mode with the orb and expandable task and goal notes, the question sidebar with lanes, the composer (Send, Queue, Send in a new lane, stop, approvals mode, the model and thinking-level pickers), the access menu and approval cards; the work behind each answer as Codex-style groups of plain-words rows (thinking timed, edits as diffs, commands with their output live, a status line while it waits); standard mode with goals as folders of chats, each chat working on its own (up to four at once), with a ⋯ menu per goal and chat; the terminal panel at the bottom; the full tool-output viewer; and settings for models, the chat-naming model, keys, Skills and MCP servers, memory search, time zone and access |
 
 ### Running Socrates
 

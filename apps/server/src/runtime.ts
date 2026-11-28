@@ -10,6 +10,7 @@ import { abortable, type Clock, newId } from "@socrates/shared";
 import { CallLog, type Goal, LedgerStore, type Turn, type Workspace } from "@socrates/store";
 import { OutputArchive, TerminalManager, isProtected, type AccessPolicy, canReadAutomatically } from "@socrates/tools";
 import { type ServerConfig, prepareHome } from "./config";
+import { type McpListView, listMcpServers } from "./capabilities";
 import { readKeys, writeKey } from "./keys";
 import { lockHome } from "./home-lock";
 import { Settings, SettingsPatch, loadSettings, saveSettings } from "./settings";
@@ -442,6 +443,32 @@ export class Runtime {
       writeKey(this.config.keysPath, name, value);
       await this.restart();
     });
+  }
+
+  /** The data folder's MCP server configuration (architecture/server.md, "Skills and MCP servers"). */
+  get mcpFile(): string {
+    return path.join(this.config.home, "mcp.json");
+  }
+
+  /** What `mcp.json` holds against what this runtime loaded at its last start; values of env vars and headers are never included. */
+  mcpServers(): McpListView {
+    return listMcpServers(this.mcpFile, this.env(), this.catalog?.serverStates() ?? []);
+  }
+
+  /**
+   * MCP servers start from `mcp.json` when the catalog opens, so a change
+   * there applies when Socrates is rebuilt: on the next start, or now,
+   * through the same idle-only rebuild a settings or key change uses
+   * (refused with `busy` while anything works).
+   */
+  async applyCapabilities(): Promise<void> {
+    await this.change(() => this.restart());
+  }
+
+  /** Skills are rescanned before every turn; rescanning now lets search and the index see an installed or removed Skill at once. */
+  skillsChanged(): void {
+    this.catalog?.rescanSkills();
+    this.retrieval?.scheduleSync();
   }
 
   keyNames(): Set<string> {
