@@ -11,13 +11,16 @@ import {
   type StopReason,
   type ToolCall,
 } from "@socrates/contracts";
+import { type ClaudeModel, claudeLevel, claudeModel } from "./claude-models";
 import { idleGuard } from "./stream";
 
 const PROVIDER = "anthropic";
 
-/** Models that accept the server-side refusal fallback in its `"default"` form. */
-const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+/** Lets a request say what happens to a replayed thinking block whose conversation changed. */
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+/** The 400 a replayed thinking block gets when the history before it changed. */
+const BOUND_ELSEWHERE = /bound to a different conversation/i;
 /** The Messages API refuses a request with more than four `cache_control` blocks. */
 const MAX_BREAKPOINTS = 4;
 
@@ -25,11 +28,13 @@ export interface AnthropicModelOptions {
   model: string;
   /** Defaults to the SDK's environment resolution (ANTHROPIC_API_KEY, auth token, or `ant auth login` profile). */
   apiKey?: string;
+  /** A bearer token (ANTHROPIC_AUTH_TOKEN), sent as `Authorization` rather than `x-api-key`. */
+  authToken?: string;
   baseURL?: string;
   /**
    * The thinking level when a request names none: `output_config.effort`, or
-   * "off" for `thinking: { type: "disabled" }`. Omit for the model default;
-   * Haiku 4.5 accepts neither.
+   * "off" to stop thinking where the model can (claude-models.ts). Omit for
+   * the model default; Haiku 4.5 accepts neither.
    */
   effort?: Effort;
   /**
@@ -62,14 +67,17 @@ export class AnthropicModel implements ModelClient {
     this.client =
       options.client ??
       new Anthropic({
-        ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+        // Only the credential given is sent, so another one in the process environment cannot ride along.
+        ...(options.apiKey ? { apiKey: options.apiKey, authToken: null } : options.authToken ? { apiKey: null, authToken: options.authToken } : {}),
         ...(options.baseURL ? { baseURL: options.baseURL } : {}),
       });
   }
 
   async complete(request: ModelRequest): Promise<ModelResponse> {
-    const fallback = (this.options.refusalFallback ?? true) && FALLBACK_MODELS.has(this.options.model);
-    const effort = request.effort ?? this.options.effort;
+    const caps = claudeModel(this.options.model);
+    const fallback = (this.options.refusalFallback ?? true) && !!caps.fallback;
+    const config = thinkingParams(caps, request.effort ?? this.options.effort);
+    const betas = [...(fallback ? [FALLBACK_BETA] : []), ...(config.binding ? [BINDING_BETA] : [])];
     const params: Anthropic.Beta.MessageCreateParamsNonStreaming = {
       model: this.options.model,
       max_tokens: request.maxOutputTokens ?? 16_000,
@@ -87,17 +95,28 @@ export class AnthropicModel implements ModelClient {
           }
         : {}),
       ...(this.options.sampling && request.temperature !== undefined ? { temperature: request.temperature } : {}),
-      // A level turns on adaptive thinking (which some models leave off by
-      // default) with its readable summary; current models omit it otherwise.
-      ...(effort === "off" ? { thinking: { type: "disabled" as const } }
-        : effort ? { thinking: { type: "adaptive" as const, display: "summarized" as const }, output_config: { effort: effort as "low" | "medium" | "high" | "xhigh" | "max" } }
-        : {}),
-      ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
+      ...config.params,
+      ...(betas.length ? { betas } : {}),
+      ...(fallback ? { fallbacks: "default" as const } : {}),
     };
 
+    const send = (body: Anthropic.Beta.MessageCreateParamsNonStreaming) =>
+      request.onText ? this.stream(body, request.onText, request.onReasoning, request.signal) : this.client.beta.messages.create(body, request.signal ? { signal: request.signal } : undefined);
     let message: Anthropic.Beta.BetaMessage;
+    let stripped = false;
     try {
-      message = request.onText ? await this.stream(params, request.onText, request.onReasoning, request.signal) : await this.client.beta.messages.create(params, request.signal ? { signal: request.signal } : undefined);
+      try {
+        message = await send(params);
+      } catch (error) {
+        // Socrates rewrites its opening capability message and changes tools
+        // mid-turn, which invalidates thinking replayed after the change.
+        // Adaptive thinking drops it (`drop_block`); thinking turned off
+        // cannot carry that setting, so the request goes again once without
+        // earlier thinking, a history the conversation check always accepts.
+        if (!(error instanceof Anthropic.BadRequestError && BOUND_ELSEWHERE.test(error.message))) throw error;
+        stripped = true;
+        message = await send({ ...params, messages: withoutThinking(params.messages) });
+      }
     } catch (error) {
       throw toModelError(error);
     }
@@ -123,7 +142,12 @@ export class AnthropicModel implements ModelClient {
       },
       raw: { provider: PROVIDER, content: message.content },
       servedBy: message.model,
-      meta: { id: message.id, model: message.model, stop_reason: message.stop_reason, ...(message.stop_sequence ? { stop_sequence: message.stop_sequence } : {}), usage: u },
+      meta: {
+        id: message.id, model: message.model, stop_reason: message.stop_reason, ...(message.stop_sequence ? { stop_sequence: message.stop_sequence } : {}), usage: u,
+        // Earlier thinking the API set aside because the conversation before it changed, or that was left out after a refusal.
+        ...(message.input_transformations?.length ? { input_transformations: message.input_transformations } : {}),
+        ...(stripped ? { thinking_stripped: true } : {}),
+      },
       ...(thinking.length ? { reasoning: thinking.join("\n\n") } : {}),
     };
   }
@@ -144,6 +168,36 @@ export class AnthropicModel implements ModelClient {
       guard.stop();
     }
   }
+}
+
+/**
+ * The thinking fields for a level (claude-models.ts): a level turns on
+ * adaptive thinking (which some models leave off by default) with its
+ * readable summary and `output_config.effort`; "off" is the model's own
+ * form, sent alone and without an effort, so never above "high". Models with
+ * preserved thinking get `block_binding: drop_block` whenever their thinking
+ * is adaptive, so an edited history loses the thinking it invalidated
+ * instead of failing. `binding` says whether the beta header is needed.
+ */
+export function thinkingParams(caps: ClaudeModel, effort: Effort | undefined): { params: Pick<Anthropic.Beta.MessageCreateParamsNonStreaming, "thinking" | "output_config">; binding: boolean } {
+  const level = claudeLevel(caps, effort);
+  const binding = caps.preserved ? { block_binding: { prefix_mismatch_behavior: "drop_block" as const } } : {};
+  if (level === "off") return { params: { thinking: { type: caps.off === "between_tools" ? "between_tools" : "disabled" } }, binding: false };
+  if (level) return { params: { thinking: { type: "adaptive", display: "summarized", ...binding }, output_config: { effort: level as "low" | "medium" | "high" | "xhigh" | "max" } }, binding: !!caps.preserved };
+  return caps.preserved ? { params: { thinking: { type: "adaptive", ...binding } }, binding: true } : { params: {}, binding: false };
+}
+
+/**
+ * The same history without thinking blocks: removing all of them is a change
+ * the conversation check always accepts. An assistant turn left empty is
+ * dropped; the API joins the user turns around it.
+ */
+export function withoutThinking(messages: Anthropic.Beta.BetaMessageParam[]): Anthropic.Beta.BetaMessageParam[] {
+  return messages.flatMap((m) => {
+    if (m.role !== "assistant" || typeof m.content === "string") return [m];
+    const content = m.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
+    return content.length ? [{ ...m, content }] : [];
+  });
 }
 
 /** Convert normalized messages. Consecutive tool results become one user message, as the API expects. */

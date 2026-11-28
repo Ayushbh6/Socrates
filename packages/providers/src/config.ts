@@ -4,8 +4,13 @@ import { GeminiInteractionsModel } from "./gemini";
 import { deepSeekModels, openRouterModels } from "./catalog";
 import { OpenAICompatibleModel } from "./openai";
 
+/**
+ * Each provider's own chat and router models, used when the user chose none
+ * (architecture/server.md, "Model choice"); `routerEffort` is the thinking
+ * level its router is asked at.
+ */
 export const PROVIDER_DEFAULTS = {
-  anthropic: { router: "claude-haiku-4-5", main: "claude-opus-5-5", keys: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] },
+  anthropic: { router: "claude-haiku-5-5", routerEffort: "low", main: "claude-sonnet-5-5", keys: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] },
   openai: { router: "gpt-5-mini", main: "gpt-5", keys: ["OPENAI_API_KEY"] },
   deepseek: { router: "deepseek-v4-flash", main: "deepseek-v4-pro", keys: ["DEEPSEEK_API_KEY"] },
   openrouter: { router: "google/gemini-3.8-flash", main: "google/gemini-3.8-flash", keys: ["OPENROUTER_API_KEY"] },
@@ -59,7 +64,8 @@ export function makeModel(provider: string, model: string, env: Record<string, s
   if (!apiKey) throw new ModelError(`Missing ${defaults.keys.join(" or ")}.`, "authentication");
   const vision = options.vision ?? knownVision(provider, model);
   switch (provider) {
-    case "anthropic": return new AnthropicModel({ model, apiKey, vision });
+    // ANTHROPIC_AUTH_TOKEN is a bearer token, not an API key.
+    case "anthropic": return new AnthropicModel({ model, vision, ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : { authToken: apiKey }) });
     case "gemini": return new GeminiInteractionsModel({ model, apiKey, vision });
     case "deepseek": return new OpenAICompatibleModel({ model, provider, apiKey, vision, baseURL: env.SOCRATES_DEEPSEEK_BASE_URL ?? "https://api.deepseek.com", maxTokensParam: "max_tokens", sampling: false, effort: "low", effortBody: EFFORT_BODY.deepseek });
     case "openrouter": return new OpenAICompatibleModel({ model, provider, apiKey, vision, baseURL: "https://openrouter.ai/api/v1", maxTokensParam: "max_tokens", sampling: false, effortBody: EFFORT_BODY.openrouter });
