@@ -952,6 +952,37 @@ describe("steering a running turn", () => {
     await s.close();
   });
 
+  it("after an addition was folded in, the next message sees the turn that did the work as the previous exchange", async () => {
+    const w = await world({ files: { "a.txt": "alpha-UNIQUE-MARKER\n" } });
+    const hold = gate();
+    const router = new Responder("test:router", () => continueTask());
+    let n = 0;
+    const agent = new Responder("test:agent", async (m) => {
+      if (m === "Run the slow suite.") {
+        if (n++ === 0) {
+          await hold.opened;
+          return { toolCalls: [call("read", { path: "a.txt" })] };
+        }
+        return final({ full_answer: "Suite done." });
+      }
+      return final({ full_answer: `Done: ${m}` });
+    });
+    const s = socrates(w.store, router, agent, { resolveWorkspace: () => ({ name: "project", rootPath: w.root }) });
+    const a = s.handle("Run the slow suite.");
+    await new Promise((done) => setTimeout(done, 10));
+    const b = s.handle("Also update the README.", { lane: "auto" });
+    await new Promise((done) => setTimeout(done, 10));
+    hold.open();
+    await a;
+    await b;
+    await s.handle("What did the file say?");
+    const context = contextText(agent.requests.find((r) => messageOf(r) === "What did the file say?")!);
+    const previous = context.slice(context.indexOf("## PREVIOUS_EXCHANGE"), context.indexOf("## COVERAGE\nscope"));
+    expect(previous).toContain("alpha-UNIQUE-MARKER");
+    expect(previous).toContain("Also update the README.");
+    await s.close();
+  });
+
   it("stopping the added message before it is taken leaves the running turn alone", async () => {
     const w = await world({ files: { "a.txt": "alpha\n" } });
     const hold = gate();
