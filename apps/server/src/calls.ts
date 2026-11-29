@@ -38,6 +38,8 @@ export interface ResultView {
   diff: string | null;
   /** A verb that only the result can tell: "Created" for an edit that made the file. */
   verb: string | null;
+  /** A target that only the result can tell: the name of the capability a ref turned on or off. */
+  target?: string;
   /** How long the call took. */
   ms: number | null;
   /**
@@ -297,6 +299,9 @@ export function describeResult(
       const found = r.memories as { ref?: string; text?: string }[];
       return { ...base, summary: found.length ? plural(found.length, "memory", "memories") : "nothing remembered", ...head(found.map((m) => `${m.ref ?? ""}: ${m.text ?? ""}`).join("\n")) };
     }
+    case "capability_control":
+      // The call names a ref ("c3"); the result names what it was.
+      return { ...base, ...head(p.content), ...(typeof r.name === "string" && r.name ? { target: r.name } : {}) };
     default:
       return { ...base, ...head(p.content) };
   }

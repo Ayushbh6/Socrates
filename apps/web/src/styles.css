@@ -1139,7 +1139,10 @@ button.row-line:hover .row-chevron, button.row-line:focus-visible .row-chevron, 
 .continued-note .quiet-button { display: inline-flex; align-items: center; gap: .4rem; }
 
 /* Task lifecycle uses the same quiet action hierarchy in Flow and Standard. */
-.note-actions { padding: 0 1.25rem 1rem; }
+/* Inside a sticky note the actions share the note's own padding, below its "View full note" line. */
+.note-actions { margin-top: 0.6rem; }
+.note-actions .task-actions { gap: 0.15rem 0.9rem; font-size: 0.72rem; }
+.note-actions .task-actions > .quiet-button { padding: 0.2rem 0; font-size: 0.72rem; }
 .task-actions { position: relative; display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; font-size: .8rem; }
 .task-state { color: var(--muted); }
 .task-actions > .quiet-button { color: var(--accent); font-size: .8rem; padding: .35rem .5rem; }

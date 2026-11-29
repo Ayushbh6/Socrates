@@ -5,7 +5,7 @@ import remarkGfm from "remark-gfm";
 import { diffLines } from "../lib/evidence";
 import type { Exchange } from "../lib/model";
 import type { CallView } from "../lib/types";
-import { type Segment, type ToolStep, type WorkItem, arriving, callFailed, callVerb, elapsed, groupLabel, thoughtLabel, waitingLine, workSegments, workSummary } from "../lib/work";
+import { type Segment, type ToolStep, type WorkItem, arriving, callFailed, callTarget, callVerb, elapsed, groupLabel, thoughtLabel, waitingLine, workSegments, workSummary } from "../lib/work";
 import { EvidenceViewer, ThinkingViewer } from "./EvidenceViewer";
 import { layoutOf, plainTerminal } from "../lib/output";
 import { Code, CopyButton, ToolOutput, splitPath } from "./ToolOutput";
@@ -253,7 +253,7 @@ function ToolRow({ step, output, now }: { step: ToolStep; output: string | null;
         ) : (
           <span className="row-text">
             <span className={running ? "shimmer" : undefined}>{callVerb(step)}</span>
-            {file ? <><code>{file.name}</code>{file.dir && <span className="row-detail">{file.dir}</span>}</> : step.call.target && <code>{step.call.target}</code>}
+            {file ? <><code>{file.name}</code>{file.dir && <span className="row-detail">{file.dir}</span>}</> : callTarget(step) && <code>{callTarget(step)}</code>}
             {step.call.detail && <span className="row-detail">{step.call.detail}</span>}
           </span>
         )}

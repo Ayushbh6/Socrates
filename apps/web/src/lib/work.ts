@@ -118,6 +118,11 @@ export function callVerb(step: ToolStep): string {
   return step.result?.verb ?? step.call.verb;
 }
 
+/** What a tool row names: the call's target, or the one only its result can tell (a capability's name for its ref). */
+export function callTarget(step: ToolStep): string {
+  return step.result?.target ?? step.call.target;
+}
+
 /** "Thinking" before anything streams, "Reading your message" before routing has placed it. */
 export function waitingLine(exchange: Pick<Exchange, "route" | "steps" | "state">): string {
   if (exchange.state === "sending") return "Sending";

@@ -256,6 +256,8 @@ export interface ResultView {
   truncated: boolean;
   diff: string | null;
   verb: string | null;
+  /** A target only the result can tell (the capability a ref named); older servers leave it out. */
+  target?: string;
   ms: number | null;
   /** Whether the call, or the command it ran, failed; older servers leave it out. */
   failed?: boolean;
