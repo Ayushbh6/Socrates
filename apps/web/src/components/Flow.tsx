@@ -51,9 +51,12 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
   const lanes = app.model.live?.lanes ?? app.status?.lanes ?? [];
   const lane = lanes.find((l) => l.id === conversation) ?? null;
   const board = strands(app.model).length > 0;
-  // A lane that closed takes the canvas back to main.
+  // A lane that closed takes the canvas back to main. A lane the page follows into can be named by
+  // its first activity before the live state lists it, so only a lane once listed and now gone counts as closed.
+  const listed = useRef(new Set<string>());
+  for (const l of lanes) listed.current.add(l.id);
   useEffect(() => {
-    if (conversation !== "main" && app.model.live && !lane) setConversation("main");
+    if (conversation !== "main" && app.model.live && !lane && listed.current.has(conversation)) setConversation("main");
   }, [conversation, lane, app.model.live]);
   // A message sent to a new lane, or sent while main worked, brings the lane it lands in onto the canvas once the server names it;
   // one that stays in main (its work begins there) is simply followed there.
@@ -84,7 +87,7 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
   // Once live work appears on a fresh page, keep its completed answer in view too.
   useEffect(() => { if (selected === undefined && exchange) setSelected(null); }, [selected, exchange?.key]);
   // An approval belongs to the question whose turn asked (a standard-mode chat's is not this canvas's); one without a turn, to the newest question here.
-  const latest = exchange !== null && (exchange === list.at(-1) || exchange === pendingLane);
+  const latest = exchange !== null && (exchange === viewedExchange(list, null) || exchange === pendingLane);
   const approvals = exchange ? (app.model.live?.approvals ?? []).filter((a) => (a.turnId ? exchange.turns.includes(a.turnId) : latest && a.conversation === conversation)) : [];
   const state = orbState(exchange, approvals);
   const docked = orbDocked(state);

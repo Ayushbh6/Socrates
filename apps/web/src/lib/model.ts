@@ -551,7 +551,13 @@ export function sendTarget(_conversation: string, _mainBusy: boolean): "send" | 
 export function viewedExchange(list: Exchange[], selected: string | null | undefined, pendingLane: Exchange | null = null): Exchange | null {
   // Fresh pages leave saved history in the sidebar, while live work remains visible.
   if (selected === undefined) return pendingLane ?? list.findLast(e => e.state === "working" || e.state === "sending") ?? null;
-  return pendingLane ?? (selected ? list.find((e) => e.key === selected) : null) ?? list.at(-1) ?? null;
+  // A question handed whole to a lane is answered there; the latest here is the newest one this conversation answers.
+  return pendingLane ?? (selected ? list.find((e) => e.key === selected) : null) ?? list.findLast((e) => !handedAway(e)) ?? list.at(-1) ?? null;
+}
+
+/** A question whose work all went to a lane, leaving nothing to answer here (its answer is in the lane). */
+export function handedAway(e: Exchange): boolean {
+  return e.answers.length === 0 && e.open.length === 0 && e.state === "done" && e.steps.some((s) => s.kind === "handed_off");
 }
 
 /** The time of day a question was asked, for its row in the sidebar: "7:35 PM". */

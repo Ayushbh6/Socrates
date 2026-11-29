@@ -133,6 +133,22 @@ describe("the conversation model", () => {
     expect(placed.conversations.lane_1![0]).toMatchObject({ message: "Check my calendar", sendId: "c7", state: "working" });
   });
 
+  it("shows main's own newest question, not one handed whole to a lane", () => {
+    const m = run(emptyModel(),
+      act("main", { kind: "message", text: "Add a --dry-run flag" }),
+      act("main", { kind: "routed", turnId: "t30", projectTurn: 10, ...route, lane: null }),
+      act("main", { kind: "message", text: "Unrelated: three taglines" }),
+      act("main", { kind: "routed", turnId: "t31", projectTurn: 11, ...route, lane: null }),
+      act("lane_1", { kind: "lane", laneId: "lane_1", number: 1, state: "opened" }),
+      act("main", { kind: "handed_off", turnId: "t31", lane: 1, laneId: "lane_1", ...route, reason: "parallel" }),
+    );
+    const main = m.conversations.main!;
+    expect(viewedExchange(main, null)?.message).toBe("Add a --dry-run flag");
+    // Chosen from the list, the handed question still shows.
+    expect(viewedExchange(main, main[1]!.key)?.message).toBe("Unrelated: three taglines");
+    expect(m.conversations.lane_1![0]).toMatchObject({ message: "Unrelated: three taglines", state: "working" });
+  });
+
   it("shows what the user added while a turn worked as a step of that turn", () => {
     let m = run(emptyModel(),
       act("main", { kind: "message", text: "Fix the hero" }),
