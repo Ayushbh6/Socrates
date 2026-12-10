@@ -118,15 +118,19 @@ describe("S1 executable over real sockets", () => {
     const duplicate = start(config.home, await freePort());
     expect((await deadline(duplicate.exited)).code).toBe(1);
     expect(duplicate.output()).toContain("already using");
+    // Started again on its own port, it hands out the running server's link instead of failing.
+    const again = start(config.home, port);
+    expect(await again.ready).toBe(loginUrl);
+    expect((await deadline(again.exited)).code).toBe(0);
+    expect(again.output()).toContain("already running");
     expect((await request("/api/health")).status).toBe(200);
     expect((await stop(first.child, first.exited, "SIGKILL")).signal).toBe("SIGKILL");
 
+    // A restart keeps the secret, so a browser signed in before it stays signed in.
+    expect(statSync(path.join(config.home, "session.key")).mode & 0o777).toBe(0o600);
     const second = start(config.home, port);
-    const freshUrl = await second.ready;
-    const freshToken = new URL(freshUrl).searchParams.get("token")!;
-    expect(freshToken).not.toBe(token);
-    expect((await request("/api/status")).status).toBe(401);
-    const restart = await (await fetch(`${url}/api/status`, { headers: { authorization: `Bearer ${freshToken}` } })).json();
+    expect(await second.ready).toBe(loginUrl);
+    const restart = await (await request("/api/status")).json();
     expect(restart).toMatchObject({ recovered: 0, ready: true, timeZone: "Europe/Vienna", workingFolder: { id: workspace.id } });
     expect(readFileSync(config.settingsPath, "utf8")).toContain("Europe/Vienna");
     expect((await stop(second.child, second.exited, "SIGINT")).code).toBe(0);

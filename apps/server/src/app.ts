@@ -22,7 +22,7 @@ import { CALL_RETENTION_DAYS, type Runtime, RuntimeBusyError, SettingsError, Tra
 const AUDIO_FORMATS: Record<string, string> = { "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/webm": "webm", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/flac": "flac" };
 import * as observe from "./observe";
 import { DbError, browse, isDb, overview, row as dbRow } from "./dbview";
-import { guard, problem, sameSecret, sessionCookie } from "./security";
+import { SIGN_IN_MESSAGE, guard, page, problem, sameSecret, sessionCookie, wantsPage } from "./security";
 import { StoreError } from "@socrates/store";
 import { FolderError, archivedView, conversationHistory, requestHistory, goalsView, listFolders, memoriesView, workMemoryView, workspaceFolder, workspaceFor } from "./views";
 
@@ -118,7 +118,10 @@ export async function buildServer({ runtime, token, replayMax, webRoot = WEB_ROO
   // The printed link: exchange the secret for a session cookie, then drop it from the address bar.
   app.get("/auth", async (request, reply) => {
     const { token: given } = z.object({ token: z.string().optional() }).strict().parse(request.query);
-    if (!sameSecret(given, token)) return reply.code(401).send(problem("unauthorized", "This link is from an earlier launch. Use the one Socrates printed when it started."));
+    if (!sameSecret(given, token)) {
+      const message = `This sign-in link is no longer valid. ${SIGN_IN_MESSAGE}`;
+      return wantsPage(request) ? reply.code(401).type("text/html; charset=utf-8").send(page("unauthorized", message)) : reply.code(401).send(problem("unauthorized", message));
+    }
     return reply.header("set-cookie", sessionCookie(token)).redirect("/");
   });
 

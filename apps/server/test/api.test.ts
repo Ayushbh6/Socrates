@@ -1,10 +1,11 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { TurnStop } from "@socrates/contracts";
 import type { LedgerStore } from "@socrates/store";
 import { describe, expect, it } from "vitest";
 import { HISTORY_PAGE_TURNS } from "../src";
+import { SESSION_FILE, readSessionSecret, sessionSecret } from "../src/security";
 import { PORT, SCRIPTED, home, models, server, tempDir } from "./helpers";
 
 describe("security", () => {
@@ -24,11 +25,36 @@ describe("security", () => {
 
     // The printed link becomes a strict, script-proof cookie and leaves the address bar.
     expect((await raw("/auth?token=stale")).statusCode).toBe(401);
+    // An old link opened in a browser gets the sign-in page, not JSON.
+    const stalePage = await raw("/auth?token=stale", { accept: "text/html" });
+    expect(stalePage.headers["content-type"]).toContain("text/html");
+    expect(stalePage.body).toContain("no longer valid");
     const login = await raw(`/auth?token=${token}`);
     expect(login.statusCode).toBe(302);
     expect(login.headers.location).toBe("/");
-    expect(login.headers["set-cookie"]).toBe(`socrates_v2_session=${token}; HttpOnly; SameSite=Strict; Path=/`);
+    // Kept for 400 days, so the browser stays signed in after it is closed.
+    expect(login.headers["set-cookie"]).toBe(`socrates_v2_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000`);
     expect((await raw("/api/status", { cookie: `other=1; socrates_v2_session=${token}` })).statusCode).toBe(200);
+  });
+});
+
+describe("the session secret", () => {
+  it("is kept owner-only in the data folder and reused, and a missing or malformed one is replaced", () => {
+    const dir = tempDir();
+    const file = path.join(dir, SESSION_FILE);
+    expect(readSessionSecret(dir)).toBeNull();
+    const first = sessionSecret(dir);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(sessionSecret(dir)).toBe(first);
+    chmodSync(file, 0o644);
+    expect(sessionSecret(dir)).toBe(first);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    writeFileSync(file, "short");
+    const replaced = sessionSecret(dir);
+    expect(replaced).not.toBe(first);
+    expect(replaced).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    unlinkSync(file);
+    expect(sessionSecret(dir)).not.toBe(replaced);
   });
 });
 
