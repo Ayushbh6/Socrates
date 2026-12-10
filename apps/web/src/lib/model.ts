@@ -555,9 +555,15 @@ export function viewedExchange(list: Exchange[], selected: string | null | undef
   return pendingLane ?? (selected ? list.find((e) => e.key === selected) : null) ?? list.findLast((e) => !handedAway(e)) ?? list.at(-1) ?? null;
 }
 
-/** A question whose work all went to a lane, leaving nothing to answer here (its answer is in the lane). */
+/**
+ * A question whose work all went to a lane (its answer is the lane's). Live,
+ * main's copy has no answer; loaded from history it carries the lane's, so
+ * every part being handed off counts too.
+ */
 export function handedAway(e: Exchange): boolean {
-  return e.answers.length === 0 && e.open.length === 0 && e.state === "done" && e.steps.some((s) => s.kind === "handed_off");
+  if (e.state !== "done" || e.open.length) return false;
+  const handed = e.steps.filter((s) => s.kind === "handed_off").length;
+  return handed > 0 && (e.answers.length === 0 || handed >= e.turns.length);
 }
 
 /** The time of day a question was asked, for its row in the sidebar: "7:35 PM". */

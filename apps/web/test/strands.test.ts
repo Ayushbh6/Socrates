@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Model, emptyModel, reduce } from "../src/lib/model";
 import { STRAND_RECENT_MS, strands } from "../src/lib/strands";
-import type { Activity, ActivityBody, ServerMessage } from "../src/lib/types";
+import type { Activity, ActivityBody, HistoryItem, ServerMessage } from "../src/lib/types";
 import { line } from "../src/components/Strands";
 
 let seq = 0;
@@ -95,6 +95,16 @@ describe("the board", () => {
     expect(strands(m, now).map((s) => [s.conversation, s.title, s.message, s.status])).toEqual([
       ["main", null, "", "done"],
       ["lane_1", "Review sammy", "Review the sammy work", "working"],
+    ]);
+  });
+  it("names main after its own task after a reload too, when main's history carries the lane's answer", () => {
+    const ownPart = { turnId: "t1", projectTurn: 1, status: "completed" as const, goal: { number: 2, title: "Socrates development" }, task: { number: 3, title: "Create agent branch and start testing" }, chat: 1, lane: null, handedOff: false, answer: "Branch made, tests run.", interrupted: null, toolCalls: [] };
+    const handedPart = { turnId: "t2", projectTurn: 1, status: "completed" as const, goal: { number: 5, title: "ITG project work" }, task: { number: 1, title: "Review ITG sammy work so far" }, chat: 1, lane: 1, handedOff: true, handoffReason: "parallel" as const, answer: "In good order.", interrupted: null, toolCalls: [] };
+    const item = (seq: number, message: string, parts: HistoryItem["parts"]): HistoryItem => ({ id: `m${seq}`, seq, at, message, attachments: [], unrouted: false, question: null, activities: [], parts });
+    const m = reduce(run(emptyModel(), state([{ id: "lane_1", number: 1, running: false, waitingForApproval: false }], false)), { type: "history", conversation: "main", items: [item(2, "Start another lane and review the sammy work", [handedPart]), item(1, "Create the agent branch and start testing", [ownPart])] });
+    expect(strands(reduce(m, { type: "history", conversation: "lane_1", items: [item(2, "Start another lane and review the sammy work", [{ ...handedPart, handedOff: false }])] }), now).map((s) => [s.conversation, s.title])).toEqual([
+      ["main", "Create agent branch and start testing"],
+      ["lane_1", "Review ITG sammy work so far"],
     ]);
   });
 });

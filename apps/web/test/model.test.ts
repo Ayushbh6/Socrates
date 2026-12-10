@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Model, asked, continueKeep, currentRoute, dayLabel, emptyModel, limitOf, orbDocked, orbState, reduce, replayFrom, sendTarget, viewedExchange, workLine } from "../src/lib/model";
+import { type Model, asked, continueKeep, currentRoute, dayLabel, emptyModel, fromHistory, handedAway, limitOf, orbDocked, orbState, reduce, replayFrom, sendTarget, viewedExchange, workLine } from "../src/lib/model";
 import type { Activity, ActivityBody, HistoryItem, ServerMessage } from "../src/lib/types";
 
 let seq = 100;
@@ -147,6 +147,15 @@ describe("the conversation model", () => {
     // Chosen from the list, the handed question still shows.
     expect(viewedExchange(main, main[1]!.key)?.message).toBe("Unrelated: three taglines");
     expect(m.conversations.lane_1![0]).toMatchObject({ message: "Unrelated: three taglines", state: "working" });
+  });
+
+  it("counts a question as handed away after a reload, though history gives it the lane's answer, unless a part ran in main", () => {
+    const part = (turnId: string, handedOff: boolean, answer: string) => ({ turnId, projectTurn: 1, status: "completed" as const, ...route, chat: 1, lane: handedOff ? 1 : null, handedOff, answer, interrupted: null, toolCalls: [] });
+    const handed = fromHistory(item({ parts: [part("t1", true, "Lane's answer")] }), "main");
+    expect(handed.answers).toEqual(["Lane's answer"]);
+    expect(handedAway(handed)).toBe(true);
+    expect(handedAway(fromHistory(item({ parts: [part("t1", false, "Main's answer"), part("t2", true, "Lane's answer")] }), "main"))).toBe(false);
+    expect(viewedExchange([fromHistory(item({ seq: 1, parts: [part("t0", false, "Mine")] }), "main"), handed], null)?.answers).toEqual(["Mine"]);
   });
 
   it("shows what the user added while a turn worked as a step of that turn", () => {
