@@ -52,7 +52,7 @@ describe("the memory gate", () => {
     expect(await gate.read(input())).toEqual({ recall: 0.9, save: 0.8 });
     expect(primary.asked[0]!.timeoutMs).toBe(2_000);
     expect(backup.asked[0]!.timeoutMs).toBe(2_000);
-    expect(await gate.readWork({ state: "Verified work", trace: { role: "decision" } })).toBe(0);
+    expect(await gate.readWork({ state: "Verified work", trace: { role: "decision" } })).toEqual({ work: 0, user: 0 });
     expect(backup.finished[0]!.timeoutMs).toBe(30_000);
     expect(primary.asked).toHaveLength(1);
     expect(await gate.read(input())).toEqual({ recall: 0.9, save: 0.8 });

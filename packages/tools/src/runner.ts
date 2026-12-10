@@ -21,6 +21,7 @@ import { readTool } from "./tools/read";
 import { globTool, grepTool } from "./tools/search";
 import { terminalControlTool, terminalTool } from "./tools/terminal";
 import { workMemoryTool } from "./tools/work-memory";
+import { userMemoryTool } from "./tools/user-memory";
 import type { ResolvedPath, WorkspaceRoot } from "./workspace";
 
 export interface ToolRunnerOptions {
@@ -113,13 +114,18 @@ export class ToolRunner {
     ] as ToolHandler[];
     this.handlers = new Map(handlers.map((h) => [h.name, h]));
     this.definitions = handlers.map(toDefinition);
-    // Offered only in the work-memory step; never one of the permanent tools.
+    // Offered only in the step after a turn; never permanent tools.
     this.handlers.set(workMemoryTool.name, workMemoryTool as ToolHandler);
+    this.handlers.set(userMemoryTool.name, userMemoryTool as ToolHandler);
   }
 
-  /** The tools of the work-memory step: its notes, and context_retrieve for evidence. */
-  workMemoryDefinitions(): ToolDefinition[] {
-    return [toDefinition(workMemoryTool as ToolHandler), toDefinition(contextRetrieveTool as ToolHandler)];
+  /** The tools of the step after a turn: the notes, user memory, or both, and context_retrieve for evidence. */
+  workMemoryDefinitions(parts: { work: boolean; user: boolean } = { work: true, user: false }): ToolDefinition[] {
+    return [
+      ...(parts.work ? [toDefinition(workMemoryTool as ToolHandler)] : []),
+      ...(parts.user ? [toDefinition(userMemoryTool as ToolHandler)] : []),
+      toDefinition(contextRetrieveTool as ToolHandler),
+    ];
   }
 
   /** An absolute path of a file in the attachments folder, by its real path, or null. */
@@ -192,10 +198,11 @@ export class ToolRunner {
         const mcp = await this.capabilities.resolve(scope.binding.goalId, call.name, scope.signal);
         if (mcp) handler = this.capabilities.mcpHandler(call.name, mcp.name, mcp.tool, scope.binding.goalId) as ToolHandler;
       }
-      // work_memory exists only in the work-memory step, and that step has nothing else but context_retrieve.
+      // work_memory and user_memory exist only in the step after a turn, and that step has nothing else but context_retrieve.
       if (handler === this.handlers.get(workMemoryTool.name) && !scope.workMemory?.write) handler = undefined;
-      if (scope.workMemory?.write && call.name !== workMemoryTool.name && call.name !== contextRetrieveTool.name) {
-        throw new ToolError("unknown_tool", `${call.name} is not available while recording work memory.`, "Use work_memory to write this task's or goal's notes, or context_retrieve for evidence.");
+      if (handler === this.handlers.get(userMemoryTool.name) && !scope.workMemory?.remember) handler = undefined;
+      if ((scope.workMemory?.write || scope.workMemory?.remember) && ![workMemoryTool.name, userMemoryTool.name, contextRetrieveTool.name].includes(call.name)) {
+        throw new ToolError("unknown_tool", `${call.name} is not available while recording memory.`, "Use work_memory for this task's or goal's notes, user_memory for what you learned about the user, or context_retrieve for evidence.");
       }
       if (!handler) {
         throw new ToolError("unknown_tool", `There is no tool named ${call.name}.`, `Use one of: ${this.definitions.map((d) => d.name).join(", ")}, or an MCP tool activated with capability_control.`);

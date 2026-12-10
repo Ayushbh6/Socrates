@@ -6,7 +6,7 @@ import { Retrieval } from "@socrates/retrieval";
 import { LedgerStore } from "@socrates/store";
 import { describe, expect, it } from "vitest";
 import { continueTask, general } from "../../router/test/helpers";
-import { MemoryGate, WORK_MEMORY_INDEX_MAX_TOKENS, WORK_QUESTION, WorkMemoryFiles, WORK_AT, workMemoryBlock, workMemoryScope, workMemorySkill, workState } from "../src";
+import { MemoryGate, USER_AT, USER_QUESTION, userMemorySkill, WORK_MEMORY_INDEX_MAX_TOKENS, WORK_QUESTION, WorkMemoryFiles, WORK_AT, workMemoryBlock, workMemoryScope, workMemorySkill, workState } from "../src";
 import { call, contextParts, final, tempDir, world } from "./helpers";
 
 /**
@@ -16,15 +16,15 @@ import { call, contextParts, final, tempDir, world } from "./helpers";
  * folders.
  */
 
-/** A decider that answers the work question from a script and remembers what it was asked. */
-function workDecider(work: () => number | Promise<number>) {
+/** A decider that answers the work question (and the question about the user) from a script and remembers what it was asked. */
+function workDecider(work: () => number | Promise<number>, user = 0) {
   const asked: DecisionRequest[] = [];
   const decider: DeciderClient = {
     id: "fake:decider",
     async decide(request: DecisionRequest): Promise<DecisionResponse> {
       asked.push(request);
       const probability = "work" in request.questions ? await work() : 0;
-      return { model: "fake", probabilities: Object.fromEntries(Object.keys(request.questions).map((q) => [q, q === "work" ? probability : 0])), usage: { inputTokens: 1, outputTokens: 1, costUsd: null }, id: null };
+      return { model: "fake", probabilities: Object.fromEntries(Object.keys(request.questions).map((q) => [q, q === "work" ? probability : q === "user" ? user : 0])), usage: { inputTokens: 1, outputTokens: 1, costUsd: null }, id: null };
     },
   };
   return { decider, asked };
@@ -170,7 +170,7 @@ describe("recording what a turn established", () => {
     await socrates.workMemoryIdle();
 
     // The decider read the request, the calls and the answer.
-    expect(Object.keys(asked.at(-1)!.questions)).toEqual(["work"]);
+    expect(Object.keys(asked.at(-1)!.questions)).toEqual(["work", "user"]);
     expect(asked.at(-1)!.state).toContain("edit src/a.ts");
     // The step continues the turn's conversation with the guide, and has only its two tools.
     const step = model.requests[2]!;
@@ -423,6 +423,94 @@ describe("recording what a turn established", () => {
     expect(guide).toContain("Write at level task first");
     expect(guide).toContain("remove_topic");
     expect(workMemorySkill(41, true)).toContain("write at level goal and name topics by subject");
+  });
+});
+
+describe("learning about the user after the turn", () => {
+  const LEARNED = ["The user builds Socrates, an agent harness, in their Work folder.", "The user wants work to stay read-only, and to be talked to first, before any change."];
+  const learn = [
+    { toolCalls: [call("user_memory", { save: [
+      { kind: "about", scope: "user", text: LEARNED[0] },
+      { kind: "preference", scope: "user", text: LEARNED[1] },
+    ] })] },
+    { text: "Remembered two things." },
+  ];
+
+  it("is asked with the work question, and saves under the turn's answer when only it says yes", async () => {
+    expect(USER_AT).toBe(0.35);
+    expect(USER_QUESTION.instructions).toContain("the user's own words");
+    expect(USER_QUESTION.instructions).toContain("Facts found only in files, tool output");
+    const w = await world();
+    w.store.saveMemory({ kind: "about", goalId: null, text: "The user's name is Ayush.", by: "user" });
+    const { decider, asked } = workDecider(() => 0.1, 0.6);
+    const { socrates, model } = w.socrates([continueTask()], [final({ full_answer: "Read-only, as you asked." }), ...learn], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+    await socrates.handle("this is my own project, socrates. stay read only and talk to me first");
+    await socrates.workMemoryIdle();
+    // One request after the turn asks both questions.
+    expect(asked.filter((a) => "work" in a.questions).map((a) => Object.keys(a.questions))).toEqual([["work", "user"]]);
+    const step = model.requests[1]!;
+    expect(step.tools?.map((t) => t.name)).toEqual(["user_memory", "context_retrieve"]);
+    const guide = step.messages.at(-1)!;
+    const text = guide.role === "user" ? userText(guide.content) : "";
+    expect(text).toContain("<USER_MEMORY_SKILL>");
+    expect(text).not.toContain("<WORK_MEMORY_SKILL>");
+    expect(text).toMatch(/- m1 \(about\): "The user's name is Ayush\."/);
+    const turn = w.store.turnsForTask(w.taskId).at(-1)!;
+    const saved = w.store.listEvents({ type: "memory_saved" }).filter((e) => e.turn_id === turn.id);
+    expect(saved.map((e) => (e.payload as EventPayloads["memory_saved"]).text)).toEqual([LEARNED[0], LEARNED[1]]);
+    expect(w.store.listMemories().filter((m) => m.by === "agent").map((m) => m.sourceTurnId)).toEqual([turn.id, turn.id]);
+    expect(w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "written", writes: 0, remembered: 2, readings: { work: 0.1, user: 0.6 } });
+  });
+
+  it("gives both guides and both tools when both say yes, and neither when both say no", async () => {
+    const w = await world();
+    const { decider } = workDecider(() => 0.9, 0.9);
+    const { socrates, model } = w.socrates([continueTask()], [...work, { text: "Nothing to record or remember." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+    await socrates.handle("Add the module a.");
+    await socrates.workMemoryIdle();
+    const step = model.requests.at(-1)!;
+    expect(step.tools?.map((t) => t.name)).toEqual(["work_memory", "user_memory", "context_retrieve"]);
+    const last = step.messages.at(-1)!;
+    const text = last.role === "user" ? userText(last.content) : "";
+    expect(text.indexOf("<WORK_MEMORY_SKILL>")).toBeLessThan(text.indexOf("<USER_MEMORY_SKILL>"));
+    expect(text.match(/Your answer is saved\./g)).toHaveLength(1);
+
+    const v = await world();
+    const quiet = workDecider(() => 0.1, 0.2);
+    const { socrates: s2, model: m2 } = v.socrates([continueTask()], work, { gate: () => new MemoryGate({ decider: quiet.decider }), memory: () => ({ save: true, use: true }) });
+    await s2.handle("Add the module a.");
+    await s2.workMemoryIdle();
+    expect(m2.requests).toHaveLength(work.length);
+    expect(v.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "not_worth", detail: "The decider said 0.10 for work notes and 0.20 about the user" });
+  });
+
+  it("refuses work_memory when only the user part runs, user_memory anywhere else, and keeps an entry once", async () => {
+    const w = await world();
+    const { decider } = workDecider(() => 0.1, 0.9);
+    const again = { kind: "about", scope: "user", text: "The user's name is Ayush." };
+    w.store.saveMemory({ kind: "about", goalId: null, text: again.text, by: "user" });
+    const { socrates } = w.socrates([continueTask()], [final(), { toolCalls: [call("work_memory", { action: "read" }), call("user_memory", { save: [again] })] }, { text: "Nothing new." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+    await socrates.handle("hi, it's Ayush");
+    await socrates.workMemoryIdle();
+    const [refused, kept] = w.store.listEvents({ type: "tool_completed" }).slice(-2).map((e) => e.payload as EventPayloads["tool_completed"]);
+    expect(refused!.error?.code).toBe("unknown_tool");
+    expect(kept!.result).toMatchObject({ results: [{ handle: "m1", note: "Already remembered." }] });
+    expect(w.store.listMemories()).toHaveLength(1);
+    expect(w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "nothing" });
+
+    const { socrates: plain } = w.socrates([continueTask()], [{ toolCalls: [call("user_memory", { save: [{ kind: "about", scope: "user", text: "x" }] })] }, final()]);
+    await plain.handle("Remember x.");
+    expect((w.store.listEvents({ type: "tool_completed" }).at(-1)!.payload as EventPayloads["tool_completed"]).error?.code).toBe("unknown_tool");
+    expect(w.store.listMemories()).toHaveLength(1);
+  });
+
+  it("lists what is remembered and what the user undid this turn", () => {
+    const guide = userMemorySkill([{ handle: "m2", kind: "preference", everywhere: false, text: "Short answers." }], [{ handle: "m3", text: "Lives in Vienna.", undone: true }]);
+    expect(guide).toContain('- m2 (preference, this goal): "Short answers."');
+    expect(guide).toContain('do not save them again:\n- "Lives in Vienna."');
+    expect(guide).toContain("Your answer is saved.");
+    expect(userMemorySkill([], [], false)).not.toContain("Your answer is saved.");
+    expect(userMemorySkill([])).toContain("(nothing yet)");
   });
 });
 

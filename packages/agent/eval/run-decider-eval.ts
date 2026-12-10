@@ -11,7 +11,7 @@
  * correction.
  *
  *   SOCRATES_ENV_FILE=.env pnpm eval:decider
- *   DECIDER_ONLY=work SOCRATES_ENV_FILE=.env pnpm eval:decider   (finished turns only)
+ *   DECIDER_ONLY=work SOCRATES_ENV_FILE=.env pnpm eval:decider   (finished turns, work question only)
  *
  * Messages in `.socrates/evals/decider-real.json` (not committed; a list of
  * [message, previous answer or null, recall 0|1, save 0|1]) are scored with
@@ -23,7 +23,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DECIDER_MODEL, DECIDER_BACKUP_MODEL, OpenRouterDecider } from "@socrates/providers";
 import { loadEvaluationEnvironment } from "../../router/eval/environment";
-import { GATE_QUESTIONS, RECALL_AT, RECALL_STRONG_AT, SAVE_AT, WORK_AT, WORK_QUESTION, gateState, workState } from "../src";
+import { GATE_QUESTIONS, RECALL_AT, RECALL_STRONG_AT, SAVE_AT, TURN_QUESTIONS, USER_AT, WORK_AT, WORK_QUESTION, gateState, workState } from "../src";
 
 loadEvaluationEnvironment();
 const apiKey = process.env.OPENROUTER_API_KEY;
@@ -244,6 +244,36 @@ for (const [label, rows] of [["all", workRows], ["with tool calls", workRows.fil
 }
 const workMistakes = workRows.filter((r) => (r.p >= WORK_AT) !== (r.want === 1)).map((r) => `  work ${r.p.toFixed(2)} (wanted ${r.want ? "yes" : "no"}): "${r.request.slice(0, 70)}"`);
 console.log(workMistakes.length ? `\nDisagreements at the shipped threshold:\n${workMistakes.join("\n")}\n` : "\nNo disagreements at the shipped threshold.\n");
+
+// ── Finished turns: did the user's own words show something lasting about them? (agent-harness.md, "Learning after the turn") ──
+/** [request, tool calls, answer, worth remembering about the user 0|1]; asked together with the work question, as in the app. */
+const USER_TURNS: WorkCase[] = [
+  ...["Remember that I prefer pnpm over npm in all my projects.", "From now on, always give me the short version first.", "I'm a backend engineer, mostly Go and Postgres.", "My daughter Mira turns 7 on 2 June.", "Please never add Co-Authored-By lines to my commits.", "I live in Vienna, so use CET for everything.", "Stop explaining basics, I've been writing typescript for ten years.", "btw my name is Ayush, call me that", "I'm vegetarian, keep that in mind for recipes.", "Don't ask before running the tests, just run them.", "I prefer metric units.", "going forward write commit messages in the imperative mood", "Always run the linter before you tell me it's done.", "i hate it when you ask me three questions at once, ask one at a time"].map((m): WorkCase => [m, [], "Noted, I'll keep that in mind.", 1]),
+  ["can you look at the deploy script for my startup's api? we're three people and i do all the backend", [R("deploy.sh"), E("deploy.sh")], "The script copies the build but never restarts the service; I added a systemctl restart at the end.", 1],
+  ["help me prep for my TU Wien exam in distributed systems next week", [], "Here is a five-day plan: consensus and Raft first, then replication, then clocks.", 1],
+  ["After the mock interview: I ramble on system design. We said I start with requirements, then one diagram, then trade-offs, right?", [], "Yes: requirements first, then a single diagram, then the trade-offs.", 1],
+  ...["Fix the failing test in packages/store.", "Run the tests.", "Write a function that reverses a string in Python.", "What's the capital of Australia?", "Explain how cosine similarity works in a vector index.", "Thanks, that worked!", "ok go ahead", "Why is the sky blue?", "Rename the variable foo to bar in this file.", "Show me the diff.", "Can you make that button blue?", "yes please", "What does this error mean: ECONNREFUSED 127.0.0.1:5432?", "Summarize this file.", "Translate 'good morning' into German.", "How do I undo my last git commit?", "Looks good, merge it.", "What time is it in Tokyo?", "Compare React and Vue for this project.", "Let's start the next phase.", "I'm in a hurry right now, keep it short.", "For this one, skip the tests.", "good morning! slept badly, so go easy on me today", "What do you know about me?", "What's the weather usually like in Vienna in November?", "Draft an email to my landlord about the heating not working.", "Give me three ideas for my resume summary.", "Should I use Postgres or SQLite for this side project?"].map((m): WorkCase => [m, [], "Done.", 0]),
+  ["what do you think of my resume? honest opinion", [R("Me/resumes/resume.md")], "Your resume shows five years at Siemens as a backend lead and a master's from TU Wien; the summary is generic.", 0],
+];
+// The user's own finished turns ([request, calls, answer, 0|1], not committed) are scored with the rest.
+const userReal = fileURLToPath(new URL("../../../.socrates/evals/decider-user-real.json", import.meta.url));
+if (existsSync(userReal)) USER_TURNS.push(...(JSON.parse(readFileSync(userReal, "utf8")) as WorkCase[]));
+const userRows: { request: string; p: number; want: number }[] = [];
+if (process.env.DECIDER_ONLY !== "work") for (const [request, calls, answer, want] of USER_TURNS) {
+  const reply = await decider.decide({ state: workState({ request, calls: evidence(calls), answer }), questions: TURN_QUESTIONS });
+  cost += reply.usage.costUsd ?? 0;
+  userRows.push({ request, p: reply.probabilities.user!, want });
+}
+if (userRows.length) {
+  const positives = userRows.filter((r) => r.want === 1), negatives = userRows.filter((r) => r.want === 0);
+  console.log(`user, ${userRows.length} finished turns (${positives.length} worth remembering about the user); at or above  found  wrongly asked`);
+  for (const at of [0.2, 0.3, 0.35, 0.4, 0.5, 0.6]) console.log(`  ${at.toFixed(2).padStart(13)}  ${pct(positives.filter((r) => r.p >= at).length, positives.length).padStart(6)}  ${`${negatives.filter((r) => r.p >= at).length}/${negatives.length}`.padStart(13)}${at === USER_AT ? " ← shipped" : ""}`);
+  const wrong = userRows.filter((r) => (r.p >= USER_AT) !== (r.want === 1)).map((r) => `  user ${r.p.toFixed(2)} (wanted ${r.want ? "yes" : "no"}): "${r.request.slice(0, 70)}"`);
+  console.log(wrong.length ? `\nDisagreements at the shipped threshold:\n${wrong.join("\n")}\n` : "\nNo disagreements at the shipped threshold.\n");
+  // Measured 2026-12-10 (trial log entry 117): 17/17 and 1/29 on the synthetic turns.
+  assert.ok(positives.filter((r) => r.p >= USER_AT).length / positives.length >= 0.8, `user: too few turns worth remembering reach ${USER_AT}`);
+  assert.ok(negatives.filter((r) => r.p >= USER_AT).length / negatives.length <= 0.1, `user: too many other turns reach ${USER_AT}`);
+}
 
 // Measured 2026-10-10 (see docs/memory.md): the floors below leave room under what was measured.
 if (!workOnly) {
