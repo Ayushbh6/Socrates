@@ -377,6 +377,8 @@ Three kinds of entry: what was asked, what was changed, and what Socrates sugges
 
 108. **Both strand chips showed the lane's task (2026-12-10).** **Asked:** after a first try of lanes, "both the lanes have the same name suddenly… it was having different names while they were working". **Found:** the first chip is the main conversation, the second lane 1. Main's stream keeps the question "start another lane and review the ITG sammy work", which was placed in lane 1, so once both finished main's chip took its title from that question (main's newest) and showed lane 1's task, "Review ITG sammy work so far", instead of main's own "Create agent branch and start testing". While main worked, its chip showed its running question, which is why the names differed until then. **Done:** main's chip skips a question handed whole to a lane (`handedAway`, as Flow's canvas already did since entry 103) and names main's own newest one; when everything asked in main went to lanes it reads "Main" (`lib/strands.ts`; `web.md`, "Strands"). **Checks:** two new board tests that fail on the old code; typecheck, web build and the full test suite.
 
+109. **Socrates 2.0.3 (2026-12-10).** **Asked:** "Go ahead, merge everything, release a new version", with npm left for the user to approve. PRs 7 (entry 107) and 8 (entry 108) are merged, every package is versioned `2.0.3`, tagged `v2.0.3`, released on GitHub without the latest mark (0.1's launcher follows GitHub's latest release), and `@socrates-ai/cli` 2.0.3 is published to npm as `latest`.
+
 ## Suggested
 
 From the launch review (entry 98):
