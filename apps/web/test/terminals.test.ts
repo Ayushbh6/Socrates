@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cameForward, fallback, groupByOwner, laneTone, ownerLine, ownerOf, terminalState } from "../src/lib/terminals";
+import { cameForward, fallback, groupByOwner, laneTone, ownerLine, ownerOf, scrollToShow, terminalState } from "../src/lib/terminals";
 import { strandTerminals } from "../src/lib/strands";
 import type { TerminalView } from "../src/lib/types";
 
@@ -70,5 +70,24 @@ describe("whose a terminal is", () => {
     const list = [term("t1"), term("t2", { owner: lane(1) }), term("t3", { owner: lane(1), status: "exited" }), term("t4", { owner: YOU })];
     expect(strandTerminals({ conversation: "lane_1" }, list).map((t) => t.id)).toEqual(["t2"]);
     expect(strandTerminals({ conversation: "main" }, list).map((t) => t.id)).toEqual(["t1"]);
+  });
+});
+
+describe("a panel shorter than its terminal", () => {
+  // Rows of 18px; the panel shows 75px of a terminal 8 rows (144px) tall.
+  const view = (scrollTop: number) => ({ scrollTop, height: 75 });
+  const row = (n: number) => ({ top: n * 18, bottom: (n + 1) * 18 });
+
+  it("scrolls down just far enough to show the cursor's row below the fold", () => {
+    expect(scrollToShow(row(7), view(0))).toBe(144 - 75);
+  });
+
+  it("scrolls up to a row above what shows", () => {
+    expect(scrollToShow(row(0), view(69))).toBe(0);
+  });
+
+  it("stays where it is when the row shows, a pixel of rounding either way", () => {
+    expect(scrollToShow(row(2), view(0))).toBeNull();
+    expect(scrollToShow(row(7), view(68.5))).toBeNull();
   });
 });

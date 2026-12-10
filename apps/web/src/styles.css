@@ -1007,8 +1007,8 @@ button.row-line:hover .row-chevron, button.row-line:focus-visible .row-chevron, 
 .terminal-meta code { min-width: 0; overflow: hidden; color: var(--muted); font-family: var(--mono); text-overflow: ellipsis; }
 .terminal-meta a { color: var(--accent-strong); }
 .terminal-meta [data-state="failed"] { color: var(--danger); }
-.terminal-screen { flex: 1; min-height: 0; padding: 0.15rem 0.25rem 0.35rem 1rem; overflow: hidden; }
-.terminal-screen .xterm { height: 100%; }
+/* The terminal keeps a smallest size for its program; a panel shorter or narrower than that scrolls to the rest. */
+.terminal-screen { flex: 1; min-height: 0; padding: 0.15rem 0.25rem 0.35rem 1rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* xterm paints its viewport black below the last row; the panel's own background shows instead. */
 .terminal-screen .xterm-viewport { background-color: transparent !important; scrollbar-width: thin; }
 .terminal-note { margin: 0; padding: 0.3rem 1rem 0.5rem; color: var(--faint); font-size: 0.74rem; }
