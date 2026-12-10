@@ -2,7 +2,7 @@ import { SidebarHeading } from "./SidebarChrome";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
-import { type Exchange, asked, dayLabel } from "../lib/model";
+import { type Exchange, asked, dayLabel, viewedExchange } from "../lib/model";
 import { type AppState, store } from "../lib/store";
 
 /** Earlier questions of the conversation on the canvas, newest first, and the lanes beside main. */
@@ -24,7 +24,8 @@ export function Sidebar({ app, open, conversation, selected, onClose, onConversa
 
   const lanes = app.model.live?.lanes ?? app.status?.lanes ?? [];
   const exchanges = [...(app.model.conversations[conversation] ?? [])].reverse();
-  const latest = exchanges[0]?.key ?? null;
+  // The question the canvas shows when none is chosen (main skips one handed whole to a lane), so a handed one can still be chosen.
+  const latest = viewedExchange(app.model.conversations[conversation] ?? [], null)?.key ?? null;
   const groups: { day: string; items: Exchange[] }[] = [];
   for (const e of exchanges) {
     const d = dayLabel(e.at);

@@ -158,6 +158,27 @@ describe("the conversation model", () => {
     expect(viewedExchange([fromHistory(item({ seq: 1, parts: [part("t0", false, "Mine")] }), "main"), handed], null)?.answers).toEqual(["Mine"]);
   });
 
+  it("gives main's copy of a handed question the lane's answer, so it stays readable once the lane is closed", () => {
+    const m = run(emptyModel(),
+      act("main", { kind: "message", text: "Add a --dry-run flag" }),
+      act("main", { kind: "routed", turnId: "t40", projectTurn: 12, ...route, lane: null }),
+      act("main", { kind: "answer", turnId: "t40", text: "Added." }),
+      act("main", { kind: "finished", turnId: "t40", status: "completed", reason: null }),
+      act("main", { kind: "message", text: "Unrelated: three taglines" }),
+      act("main", { kind: "routed", turnId: "t41", projectTurn: 13, ...route, lane: null }),
+      act("lane_1", { kind: "lane", laneId: "lane_1", number: 1, state: "opened" }),
+      act("main", { kind: "handed_off", turnId: "t41", lane: 1, laneId: "lane_1", ...route, reason: "parallel" }),
+      act("lane_1", { kind: "answer", turnId: "t41", text: "One, two, three." }),
+      act("lane_1", { kind: "finished", turnId: "t41", status: "completed", reason: null }),
+      act("lane_1", { kind: "lane", laneId: "lane_1", number: 1, state: "closed" }),
+    );
+    const main = m.conversations.main!;
+    expect(main[1]).toMatchObject({ message: "Unrelated: three taglines", answers: ["One, two, three."], state: "done" });
+    expect(handedAway(main[1]!)).toBe(true);
+    expect(viewedExchange(main, null)?.message).toBe("Add a --dry-run flag");
+    expect(m.conversations.lane_1![0]!.answers).toEqual(["One, two, three."]);
+  });
+
   it("shows what the user added while a turn worked as a step of that turn", () => {
     let m = run(emptyModel(),
       act("main", { kind: "message", text: "Fix the hero" }),

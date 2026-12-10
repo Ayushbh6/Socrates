@@ -241,7 +241,7 @@ svg { width: 1rem; height: 1rem; flex: none; }
 /* The board: every strand of work beside the main conversation, in the header's middle (architecture/web.md, "Strands"). */
 .strands { display: flex; justify-content: safe center; gap: 0.5rem; min-width: 0; max-width: 100%; padding: 0.1rem 0.25rem; overflow-x: auto; pointer-events: auto; scrollbar-width: none; }
 .strands::-webkit-scrollbar { display: none; }
-.strand { display: inline-flex; align-items: center; flex: none; max-width: 22rem; border-radius: 999px; background: rgb(var(--paper) / 0.72); box-shadow: var(--shadow-soft); backdrop-filter: blur(10px); color: var(--muted); font-size: 0.78rem; }
+.strand { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 10rem; max-width: 22rem; border-radius: 999px; background: rgb(var(--paper) / 0.72); box-shadow: var(--shadow-soft); backdrop-filter: blur(10px); color: var(--muted); font-size: 0.78rem; }
 .strand:hover { background: rgb(var(--paper) / 0.95); color: var(--text); }
 .strand[data-current="true"] { background: rgb(var(--paper) / 0.98); color: var(--text); box-shadow: 0 0 0 1px var(--accent-soft, rgba(91, 174, 164, 0.45)), var(--shadow-soft); }
 .strand[data-status="waiting"] { color: var(--warm); }
@@ -254,6 +254,11 @@ svg { width: 1rem; height: 1rem; flex: none; }
 .strand[data-current="true"] .strand-step, .strand:hover .strand-step { color: var(--muted); }
 .strand-close { margin-right: 0.35rem; }
 @media (max-width: 760px) { .strands { justify-content: flex-start; } }
+/* Many strands: chips share the row and show their task only (the step is in the tooltip); past the row's width it scrolls, a fade marking each side with more. */
+.strands[data-crowded="true"] .strand-step { display: none; }
+.strands[data-more-right="true"] { mask-image: linear-gradient(to right, black calc(100% - 2.5rem), transparent); }
+.strands[data-more-left="true"] { mask-image: linear-gradient(to right, transparent, black 2.5rem); }
+.strands[data-more-left="true"][data-more-right="true"] { mask-image: linear-gradient(to right, transparent, black 2.5rem, black calc(100% - 2.5rem), transparent); }
 .flow-column { width: min(46rem, 100%); margin: 0 auto; }
 @media (min-width: 1100px) { .flow-column { width: min(46rem, calc(100vw - 38rem)); } }
 
