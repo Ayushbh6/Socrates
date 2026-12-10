@@ -98,11 +98,12 @@ A folder added to `access.folders` (or taken away) counts from the very next too
 The server can run shell commands on the user's machine, so:
 
 - it listens on `127.0.0.1` only;
-- each launch makes a random 256-bit secret. The printed link `/auth?token=…` exchanges it for an `HttpOnly`, `SameSite=Strict` session cookie and redirects, so the secret leaves the address bar; scripts may send it as `Authorization: Bearer …`;
+- a random 256-bit secret is kept in the data folder (`session.key`, owner-only) and reused at every start, so a browser signed in before a restart stays signed in; a missing or malformed file is replaced with a new secret, and deleting it signs every browser out at the next start. The printed link `/auth?token=…` exchanges it for an `HttpOnly`, `SameSite=Strict` session cookie kept for 400 days (the longest browsers allow) and redirects, so the secret leaves the address bar; scripts may send it as `Authorization: Bearer …`;
 - every request's `Host` must be this server's own address (`127.0.0.1` or `localhost` with its port), so a site cannot reach it through a rebound domain name;
 - a request carrying a browser `Origin` must come from this server, so another site open in the browser cannot drive the agent;
 - requests marked cross-site by the browser are refused, even without an `Origin`;
-- everything except `/api/health` and `/auth` requires the session, the web app's page and files included. A browser opening a page without it gets a short page saying how to open Socrates instead of JSON.
+- everything except `/api/health` and `/auth` requires the session, the web app's page and files included. A browser opening a page without it (or an old `/auth` link) gets a small styled **Sign in to Socrates** page, light or dark with the system and without scripts, saying to open the printed link or run `socrates` (`pnpm socrates` from source), instead of JSON;
+- starting Socrates again while it runs on the same data folder and port prints the running server's link (and opens it with `--open`) and exits successfully, so running `socrates` is always a way back in. The link is checked against the running server before it is printed; on another port, or with no server answering, the start is refused as before.
 
 Responses cannot be cached, the launch link cannot become a referrer, and the page cannot be framed. Cookies are scoped to a host, not a port; the Origin and Host checks remain necessary when other local apps use that host.
 

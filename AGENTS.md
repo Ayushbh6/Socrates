@@ -15,13 +15,13 @@ This file hands the project to whichever agent harness works on it next. Read it
 
 ## Running it
 
-- **Live app:** `pnpm socrates` builds the web app, serves http://127.0.0.1:4200 (or `$SOCRATES_PORT`; the user's running instance has used 3001, so check `.socrates/app.log` for the port before restarting) with data in `~/.socrates-v2`, prints a one-time login link and opens a browser tab. Keep it running in the background with output in `.socrates/app.log`. To restart: `lsof -ti tcp:<port> | xargs kill`, then `SOCRATES_PORT=<port> pnpm socrates > .socrates/app.log 2>&1` in the background.
+- **Live app:** `pnpm socrates` builds the web app, serves http://127.0.0.1:4200 (or `$SOCRATES_PORT`; the user's running instance has used 3001, so check `.socrates/app.log` for the port before restarting) with data in `~/.socrates-v2`, prints a login link and opens a browser tab. The secret behind the link is kept in the data folder's `session.key`, so a signed-in browser stays signed in across restarts. Keep it running in the background with output in `.socrates/app.log`. To restart: `lsof -ti tcp:<port> | xargs kill`, then `SOCRATES_PORT=<port> pnpm socrates > .socrates/app.log 2>&1` in the background.
 - **Checks:** `pnpm typecheck`, `pnpm test` (Vitest), and `pnpm --filter @socrates/web build`.
 - **Deadline test:** the pending-approval regression now permits 1 second for setup and asserts approval was reached before testing deadline cancellation. Avoid running the full suite concurrently with local embedding/live evals: their CPU load can time out PTY tests.
 - **Trying things on real data without touching it:**
   1. Copy `~/.socrates-v2` to a temp folder and delete `terminals.json` and `.server-lock.db*` from the copy.
   2. Run `SOCRATES_HOME=<copy> SOCRATES_PORT=4300 pnpm exec tsx apps/server/src/main.ts`.
-  3. Open the printed link. Each login link works only once.
+  3. Open the printed link (the copy reuses the real home's `session.key`, so it is the same secret).
   4. Stop the server and delete the copy afterwards.
 
 ## Live evals and replays (need `SOCRATES_ENV_FILE=.env`; they cost a little money)

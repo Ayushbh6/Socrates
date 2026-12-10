@@ -33,7 +33,10 @@ describe("the web app", () => {
     const stranger = await app.inject({ method: "GET", url: "/", headers: { host: `127.0.0.1:${PORT}`, accept: "text/html,application/xhtml+xml" } });
     expect(stranger.statusCode).toBe(401);
     expect(stranger.headers["content-type"]).toContain("text/html");
-    expect(stranger.body).toContain("pnpm socrates");
+    expect(stranger.body).toContain("Sign in to Socrates");
+    expect(stranger.body).toContain("<code>socrates</code>");
+    expect(stranger.body).toContain("<code>pnpm socrates</code>");
+    expect(stranger.body).toContain("prefers-color-scheme:dark");
     expect(stranger.body).not.toContain("<div id=root>");
     const script = await app.inject({ method: "GET", url: "/assets/app.js", headers: { host: `127.0.0.1:${PORT}` } });
     expect(script.statusCode).toBe(401);

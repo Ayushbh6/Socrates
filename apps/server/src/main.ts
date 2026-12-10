@@ -6,8 +6,9 @@ import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { HOST, resolveConfig } from "./config";
 import { buildServer } from "./app";
+import { HomeInUseError } from "./home-lock";
 import { Runtime, redact } from "./runtime";
-import { sessionToken } from "./security";
+import { readSessionSecret, sessionSecret } from "./security";
 
 async function main(): Promise<void> {
   const lifetime = new AbortController();
@@ -30,9 +31,16 @@ async function main(): Promise<void> {
   process.on("SIGTERM", stop);
   try {
     const config = resolveConfig();
-    runtime = await Runtime.open(config, { signal: lifetime.signal });
+    try {
+      runtime = await Runtime.open(config, { signal: lifetime.signal });
+    } catch (error) {
+      // Started again while running: hand out the running server's link instead of failing.
+      if (error instanceof HomeInUseError && await alreadyRunning(config.home, config.port)) return;
+      throw error;
+    }
     lifetime.signal.throwIfAborted();
-    const token = sessionToken();
+    // Kept in the data folder, so browsers signed in before a restart stay signed in.
+    const token = sessionSecret(config.home);
     app = await buildServer({ runtime, token });
     lifetime.signal.throwIfAborted();
     await app.listen({ host: HOST, port: config.port });
@@ -53,6 +61,26 @@ async function main(): Promise<void> {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   }
+}
+
+/**
+ * When this data folder's server answers on this port, print its sign-in link
+ * (and open it with --open), so starting Socrates again is a way back in.
+ */
+async function alreadyRunning(home: string, port: number): Promise<boolean> {
+  const token = readSessionSecret(home);
+  if (!token) return false;
+  const link = `http://${HOST}:${port}/auth?token=${token}`;
+  try {
+    // The link itself is the check: only the server holding this secret accepts it.
+    const login = await fetch(link, { redirect: "manual", signal: AbortSignal.timeout(2_000) });
+    if (login.status !== 302) return false;
+  } catch {
+    return false;
+  }
+  console.log(`Socrates is already running. Open ${link}`);
+  if (process.argv.includes("--open")) openBrowser(link);
+  return true;
 }
 
 /** Socrates 0.1's data folder, when there is one: this Socrates never reads it, so the user is told where it is. */
