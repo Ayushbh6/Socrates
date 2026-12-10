@@ -2,6 +2,7 @@ import { type Effort, ModelError, type ModelClient } from "@socrates/contracts";
 import { AnthropicModel } from "./anthropic";
 import { GeminiInteractionsModel } from "./gemini";
 import { deepSeekModels, openRouterModels } from "./catalog";
+import { OLLAMA_DEFAULT_URL, OllamaModel, OLLAMA_OUTPUT_TOKENS, ollamaShow } from "./ollama";
 import { OpenAICompatibleModel } from "./openai";
 
 /**
@@ -15,8 +16,16 @@ export const PROVIDER_DEFAULTS = {
   deepseek: { router: "deepseek-v4-flash", main: "deepseek-v4-pro", keys: ["DEEPSEEK_API_KEY"] },
   openrouter: { router: "google/gemini-3.8-flash", main: "google/gemini-3.8-flash", keys: ["OPENROUTER_API_KEY"] },
   gemini: { router: "gemini-3.8-flash", main: "gemini-3.8-flash", keys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"] },
+  // Local models need no key and have no default: the user picks one of theirs, and it routes too unless another router is chosen.
+  ollama: { router: "", main: "", keys: [] },
 } as const;
 export type Provider = keyof typeof PROVIDER_DEFAULTS;
+
+/** Providers that answer without a key (a local Ollama). */
+export const KEYLESS_PROVIDERS: readonly string[] = ["ollama"];
+
+/** Ollama's base URL: the user's setting, passed to providers as SOCRATES_OLLAMA_URL. */
+export const ollamaURL = (env: Record<string, string | undefined>) => env.SOCRATES_OLLAMA_URL || OLLAMA_DEFAULT_URL;
 
 /**
  * Whether a model can see images, as far as can be told without asking its
@@ -37,6 +46,7 @@ export function knownVision(provider: string, model: string): boolean {
  */
 export async function detectVision(provider: string, model: string, env: Record<string, string | undefined> = process.env, fetcher: typeof fetch = fetch): Promise<boolean> {
   try {
+    if (provider === "ollama") return (await ollamaShow(ollamaURL(env), model, fetcher)).capabilities.includes("vision");
     const modalities = provider === "deepseek" ? (await deepSeekModels(env, fetcher)).find((m) => m.id === model)?.input_modalities
       : provider === "openrouter" ? (await openRouterModels(fetcher)).find((m) => m.id === model)?.architecture?.input_modalities
       : undefined;
@@ -57,10 +67,18 @@ export const EFFORT_BODY: Record<string, (effort: Effort) => Record<string, unkn
   openrouter: (effort) => ({ reasoning: effort === "off" ? { enabled: false } : { enabled: true, effort } }),
 };
 
-export function makeModel(provider: string, model: string, env: Record<string, string | undefined> = process.env, options: { vision?: boolean } = {}): ModelClient {
+/**
+ * `contextTokens`: the input ceiling (Settings > Context); a local Ollama
+ * model is loaded with room for it plus the longest reply.
+ */
+export function makeModel(provider: string, model: string, env: Record<string, string | undefined> = process.env, options: { vision?: boolean; contextTokens?: number } = {}): ModelClient {
   const defaults = PROVIDER_DEFAULTS[provider as Provider];
   if (!defaults) throw new Error(`Unknown provider "${provider}". Use ${Object.keys(PROVIDER_DEFAULTS).join(", ")}.`);
-  const apiKey = defaults.keys.map(k => env[k]).find(Boolean);
+  if (provider === "ollama") {
+    if (!model) throw new ModelError("Choose an Ollama model in Settings.", "invalid_request");
+    return new OllamaModel({ model, baseURL: ollamaURL(env), vision: options.vision ?? false, contextTokens: (options.contextTokens ?? 180_000) + OLLAMA_OUTPUT_TOKENS });
+  }
+  const apiKey = (defaults.keys as readonly string[]).map(k => env[k]).find(Boolean);
   if (!apiKey) throw new ModelError(`Missing ${defaults.keys.join(" or ")}.`, "authentication");
   const vision = options.vision ?? knownVision(provider, model);
   switch (provider) {

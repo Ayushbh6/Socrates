@@ -264,6 +264,21 @@ export class Store {
     this.command({ type: "close_lane", lane });
   }
 
+  reopenLane(lane: string): void {
+    this.command({ type: "reopen_lane", lane });
+  }
+
+  /** A conversation's history, fetched once: a closed lane is not loaded with the page. */
+  loadConversation(conversation: string): Promise<void> {
+    if (this.state.model.conversations[conversation]?.length || this.loadingOlder.has(conversation)) return this.loadingOlder.get(conversation) ?? Promise.resolve();
+    const work = api.history(conversation).then((page) => {
+      this.dispatch({ type: "history", conversation, items: page.items });
+      this.set({ older: { ...this.state.older, [conversation]: page.next } });
+    }).catch((error) => this.notice(error)).finally(() => { this.loadingOlder.delete(conversation); });
+    this.loadingOlder.set(conversation, work);
+    return work;
+  }
+
   dismiss(id: number): void {
     this.dispatch({ type: "dismiss", id });
   }

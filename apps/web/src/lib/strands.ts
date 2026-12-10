@@ -40,7 +40,9 @@ export function strandTerminals(s: Pick<Strand, "conversation">, terminals: Term
 /** A finished lane stays on the board this long after its last activity. */
 export const STRAND_RECENT_MS = 30 * 60_000;
 
-export function strands(model: Model, now = Date.now()): Strand[] {
+/** `general`: whether a goal number is General, whose day task every question of the day shares. */
+export function strands(model: Model, now = Date.now(), general: (goal: number) => boolean = () => false): Strand[] {
+  const chipTitle = (e: Exchange): string | null => (e.route && !general(e.route.goal.number) ? e.route.task.title : null);
   const lanes = model.live?.lanes ?? [];
   const out: Strand[] = [];
   for (const lane of lanes) {
@@ -50,7 +52,7 @@ export function strands(model: Model, now = Date.now()): Strand[] {
     if (status === null) continue;
     const at = latest.lastAt ?? latest.at;
     if (!lane.running && !lane.waitingForApproval && now - Date.parse(at) > STRAND_RECENT_MS) continue;
-    out.push({ conversation: lane.id, label: `Lane ${lane.number}`, title: latest.route?.task.title ?? null, message: latest.message, status, step: latestStep(latest), at: status === "working" || status === "waiting" ? latest.at : at, running: lane.running, waitingForApproval: lane.waitingForApproval, closable: !lane.running && !lane.waitingForApproval, tone: laneTone(lane.number) });
+    out.push({ conversation: lane.id, label: `Lane ${lane.number}`, title: chipTitle(latest), message: latest.message, status, step: latestStep(latest), at: status === "working" || status === "waiting" ? latest.at : at, running: lane.running, waitingForApproval: lane.waitingForApproval, closable: !lane.running && !lane.waitingForApproval, tone: laneTone(lane.number) });
   }
   // Main alone, working, is not a board: the row shows only when there is something beside it.
   if (!out.length) return out;
@@ -59,7 +61,7 @@ export function strands(model: Model, now = Date.now()): Strand[] {
   const main = asked.findLast((e) => e.state === "working" || e.state === "sending" || e.state === "waiting") ?? asked.findLast((e) => !handedAway(e));
   const status = main ? (main.state === "working" || main.state === "sending" ? "working" : main.state === "waiting" ? "waiting" : stateOf(main)) : null;
   if (main && status) {
-    out.unshift({ conversation: "main", label: "Main", title: main.route?.task.title ?? null, message: main.message, status, step: latestStep(main), at: main.at, running: status === "working", waitingForApproval: status === "waiting", closable: false, tone: "main" });
+    out.unshift({ conversation: "main", label: "Main", title: chipTitle(main), message: main.message, status, step: latestStep(main), at: main.at, running: status === "working", waitingForApproval: status === "waiting", closable: false, tone: "main" });
   } else if (!main && asked.length) {
     // Everything asked in main went to lanes: the chip still leads back to it, named Main.
     out.unshift({ conversation: "main", label: "Main", title: null, message: "", status: "done", step: null, at: asked.at(-1)!.at, running: false, waitingForApproval: false, closable: false, tone: "main" });

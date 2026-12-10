@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { EFFORTS } from "@socrates/contracts";
+import { DEFAULT_CONTEXT_TOKENS, MAX_CONTEXT_TOKENS, MIN_CONTEXT_TOKENS } from "@socrates/agent";
 import { PROVIDER_DEFAULTS } from "@socrates/providers";
 import { z } from "zod";
 import { writePrivateFile } from "./private-file";
@@ -88,8 +89,19 @@ export type PriceSetting = z.infer<typeof PriceSetting>;
  * - memory: whether Socrates saves new memories, whether it uses them, and whether the decider is asked about each message; all on by default (the decider also needs an OpenRouter key);
  * - prices: what a model costs, by its id ("deepseek:deepseek-flash"), over the list prices Socrates looks up;
  * - voice: the OpenRouter model that turns speech into text for the composer's microphone, and its language (null lets the model detect it);
- * - terminal: how much of a long command output the agent is shown (4,000–5,000 tokens), and how long (15 days) and how much (1 GB in all, 100 MB for one output) saved output is kept.
+ * - terminal: how much of a long command output the agent is shown (4,000–5,000 tokens), and how long (15 days) and how much (1 GB in all, 100 MB for one output) saved output is kept;
+ * - contextTokens: the largest request Socrates sends (180,000 by default); compaction scales with it (agent-harness.md, "Context limit");
+ * - ollama: where a local Ollama listens, for Ollama models (agent-harness.md, "Ollama").
  */
+/** A local Ollama: its base URL, by default Ollama's own port on this computer. */
+export const OllamaSettings = z.object({
+  url: z.url().refine((value) => {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  }, "Use an HTTP or HTTPS base URL without credentials, query parameters or a fragment."),
+}).strict();
+export const DEFAULT_OLLAMA = { url: "http://127.0.0.1:11434" };
+
 /** Speaking to Socrates (architecture/server.md, "Voice"). */
 export const VoiceSettings = z.object({
   model: z.string().trim().min(1).max(200).regex(/^[\w.-]+\/[\w.:-]+$/, "Use an OpenRouter model id such as mistralai/voxtral-small-24b-2507-stt."),
@@ -120,6 +132,8 @@ export const Settings = z.object({
   prices: z.record(z.string().min(1).max(250), PriceSetting).default({}),
   terminal: TerminalSettings.default({ previewTokens: 4_500, retentionDays: 15, totalCapMB: 1_024, perOutputCapMB: 100 }),
   voice: VoiceSettings.default(DEFAULT_VOICE),
+  contextTokens: z.number().int().min(MIN_CONTEXT_TOKENS).max(MAX_CONTEXT_TOKENS).default(DEFAULT_CONTEXT_TOKENS),
+  ollama: OllamaSettings.default(DEFAULT_OLLAMA),
 }).strict();
 export type Settings = z.infer<typeof Settings>;
 

@@ -46,7 +46,7 @@ describe("the web app", () => {
   it("lists the providers with their default models and keys, for the settings screen", async () => {
     const { request } = await server(home({ settings: SCRIPTED }));
     const providers = (await request("GET", "/api/providers")).json();
-    expect(providers.map((p: { name: string }) => p.name)).toEqual(["anthropic", "openai", "deepseek", "openrouter", "gemini"]);
+    expect(providers.map((p: { name: string }) => p.name)).toEqual(["anthropic", "openai", "deepseek", "openrouter", "gemini", "ollama"]);
     expect(providers.find((p: { name: string }) => p.name === "gemini")).toEqual({ name: "gemini", main: "gemini-3.8-flash", router: "gemini-3.8-flash", keys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"] });
   });
 

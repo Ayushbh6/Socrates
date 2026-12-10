@@ -67,6 +67,8 @@ Settings and keys can change only while Socrates is idle (no main-conversation m
 | `prices` | none | what a model costs, by client id such as `deepseek:deepseek-flash`: `{ input, cachedInput, cacheWrite, output }` in US dollars per million tokens, over the list prices Socrates looks up (`observability.md`, "Cost"); applies to the next call without a rebuild |
 | `memory` | save, use and decider, all on | `{ save, use, decider }`: whether Socrates saves new memories from what the user says, whether it shows memories to the agent, and whether the decider (a small model, through OpenRouter) is asked about each message (`agent-harness.md`, "Memory"); applies from the next turn without a rebuild, except disabling saving cancels queued and active background work-memory jobs immediately. The decider also needs an OpenRouter key |
 | `terminal` | preview 4,500 tokens; 15 days, 1 GB, 100 MB | `{ previewTokens, retentionDays, totalCapMB, perOutputCapMB }`: how much of a long command output the agent is shown without asking (`4,000`–`5,000`), and how long and how much saved terminal output is kept (`agent-harness.md`, "Saved output"); applies at once without a rebuild |
+| `contextTokens` | `180000` | the largest request Socrates sends, from `40,000` to `1,000,000`; compaction scales with it (`agent-harness.md`, "Context limit"); a change rebuilds the models |
+| `ollama` | `{ url: "http://127.0.0.1:11434" }` | where a local Ollama listens, for `ollama` chat, routing or compaction models (`agent-harness.md`, "Ollama"); a change rebuilds the models |
 | `profile` | no name, not onboarded | `{ name, onboarded }`: the user's name (up to 80 characters, or null) and whether they finished onboarding (`web.md`, "Welcome and onboarding"); also in `/api/status`; the name reaches the working agent as `<USER>` from the next message |
 
 A change sends only the fields that change; the others keep their values, inside `access`, `profile`, `memory` and `terminal` too. Three kinds of change apply at once, even while Socrates works, and only a rebuild in progress refuses them: `access`, `profile`, `memory`, `terminal` and `prices`, and a `chat` that names the chat model already running (a new thinking level, or the detected model now chosen). The level applies to the next model request; one the model does not accept is refused with a message listing its levels. Every other change, including another chat model, rebuilds Socrates and is refused with `busy` while it works.
@@ -114,7 +116,7 @@ API responses are JSON. A failure, including an unknown route, is `{ "error": { 
 | Route | Returns |
 |---|---|
 | `GET /api/health` | `{ ok: true }`, without a session |
-| `GET /api/status` | readiness and setup needed, the models in use and why (chat vision and, when available, chat and router thinking levels: `effort: { levels, default, current }`), embedding state and index size, the memory decider (`decider`: `ready`, `off` when switched off, or `no_key`), time zone, whether main is busy, the lanes, the working folder, and how many turns startup interrupted |
+| `GET /api/status` | readiness and setup needed, the models in use and why (chat vision and, when available, chat and router thinking levels: `effort: { levels, default, current }`), embedding state and index size, the memory decider (`decider`: `ready`, `off` when switched off, or `no_key`), time zone, whether main is busy, the lanes, the working folder, and how many turns startup interrupted; `closedLanes`, lanes closed in the last week (id, number, when, and the task, or the question in General), newest first, at most ten; `context`, the context limit in use with where compaction starts and what it compacts to (`{ ceiling, trigger, target }`) |
 | `GET`, `PUT /api/settings` | the settings; `PUT` takes any subset and returns the result |
 | `GET /api/keys` | each known key name with whether it is set |
 | `GET /api/thinking?seq=…` | `{ seq, text }`: a step's complete thinking, by the sequence number of its `step` activity (which shows the first `20,000` characters); `not_found` when that event has none |
@@ -200,6 +202,7 @@ Pending routing questions live in the event log. The `reply` command names its c
 | `cancel { conversation, chat? }` | stop what runs in `main` or a lane, including a message handed to that lane; stopping `main` leaves standard-mode chats working. With `chat { goal, task }`, stop only the message working in that chat's task |
 | `approve { approval, granted }` | answer a pending approval |
 | `close_lane { lane }` | close an idle lane |
+| `reopen_lane { lane }` | open a closed lane again (`lane_reopened`); the state lists it among `lanes` again |
 
 `id` is the page's own name for a message (letters, digits, `_` and `-`, at most 100), echoed in every reply about it. Use unique IDs across tabs, such as UUIDs. Accepted IDs, including queued, removed and completed messages, remain reserved until the server restarts; resending one receives `duplicate` and never starts a second run. Text is at most `100,000` characters, preserved exactly; empty or whitespace-only messages are refused. Unknown and closed lanes are refused before acceptance.
 
@@ -207,7 +210,7 @@ Pending routing questions live in the event log. The `reply` command names its c
 
 | Message | Meaning |
 |---|---|
-| `state` | `seq`, readiness and setup needed, access and settings (without key values), whether main is busy, the lanes, `working` (the goal and task numbers of every task with a message working now, so a page knows which chats are busy), the queue (each item with its `chat`, if any), and pending approvals; sent on every change |
+| `state` | `seq`, readiness and setup needed, access and settings (without key values), whether main is busy, the lanes, `closedLanes` (as in the status), `working` (the goal and task numbers of every task with a message working now, so a page knows which chats are busy), the queue (each item with its `chat`, if any), and pending approvals; sent on every change |
 | `accepted { id, conversation, seq? }` | the message started; for `new_lane`, `conversation` is the new lane's id. For a chosen chat or kept task, `seq` is the saved message's sequence number, even when binding waits for earlier work, so the page that queued it knows its question when it starts later |
 | `activity` | one saved event (see "Live activity") |
 | `draft { conversation, turnId, call, kind, text, handle? }` | the reply a turn is writing now, its thinking, or what a running tool call prints (see "Live drafts") |

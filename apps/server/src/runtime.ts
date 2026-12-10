@@ -1,10 +1,10 @@
 import { appendFileSync, existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { repairHistoricalNotes, type LaneState, MemoryGate, Socrates, WorkMemoryFiles, interruptUnfinishedTurns } from "@socrates/agent";
+import { repairHistoricalNotes, type LaneState, MemoryGate, Socrates, WorkMemoryFiles, interruptUnfinishedTurns, scaleBudgets } from "@socrates/agent";
 import { InstalledCatalog } from "@socrates/capabilities";
 import { type CallRecord, type DeciderClient, type Effort, type EmbeddingClient, type ModelClient, ModelError } from "@socrates/contracts";
-import { type EffortLevels, type ListedModel, PROVIDER_DEFAULTS, type Price, type Provider, costOf, detectEfforts, detectVision, listModels, listPrice, makeDecider, makeEmbedder, makeModel, reportedCost, splitModelId, transcribe, transcriptionRecord, type Transcript, withDecisionRecording, withRecording } from "@socrates/providers";
+import { type EffortLevels, KEYLESS_PROVIDERS, type ListedModel, PROVIDER_DEFAULTS, type Price, type Provider, costOf, detectEfforts, detectVision, listModels, listPrice, makeDecider, makeEmbedder, makeModel, reportedCost, splitModelId, transcribe, transcriptionRecord, type Transcript, withDecisionRecording, withRecording } from "@socrates/providers";
 import { Retrieval } from "@socrates/retrieval";
 import { abortable, type Clock, newId } from "@socrates/shared";
 import { CallLog, type Goal, LedgerStore, type Turn, type Workspace } from "@socrates/store";
@@ -18,6 +18,9 @@ import { DEFAULT_TITLER, nameChat } from "./titles";
 import { workspaceFolder } from "./views";
 
 /** Default routing uses GPT-6 Luna on OpenRouter with low thinking (trial log entry 75). */
+/** A closed lane as the page lists it: it can be read and opened again. */
+export interface ClosedLane { id: string; number: number; openedAt: string; closedAt: string; task: string | null }
+
 export const DEFAULT_ROUTER = { provider: "openrouter", model: "openai/gpt-6-luna" } as const;
 /** The thinking level chat names are asked at, by the naming model's provider (architecture/server.md, "Chat names"). */
 const TITLER_EFFORT: Partial<Record<string, Effort>> = { openrouter: "off", anthropic: "low" };
@@ -46,7 +49,7 @@ const OUTPUT_SWEEP_MS = 6 * 60 * 60 * 1000;
 
 /** Replaceable for tests; production uses the real providers. */
 export interface RuntimeDeps {
-  makeModel?: (provider: string, model: string, env: Record<string, string | undefined>, options?: { vision?: boolean }) => ModelClient;
+  makeModel?: (provider: string, model: string, env: Record<string, string | undefined>, options?: { vision?: boolean; contextTokens?: number }) => ModelClient;
   /** Whether a model can see images; production asks the provider's model list where it can. */
   detectVision?: (provider: string, model: string, env: Record<string, string | undefined>) => Promise<boolean>;
   /** A provider's chat models; production asks the provider. */
@@ -237,6 +240,29 @@ export class Runtime {
     return this.socrates?.lanes() ?? this.store.listLanes().map((lane) => ({ ...lane, running: false, waitingForApproval: false }));
   }
 
+  /** The lanes closed in the last week, at most ten, newest first, with the task each worked last (web.md, "Sidebar"). */
+  /** The context limit in use and where compaction starts and stops (agent-harness.md, "Context limit"). */
+  contextBudget(): { ceiling: number; trigger: number; target: number } {
+    const { ceiling, trigger, target } = scaleBudgets(this.settings.contextTokens);
+    return { ceiling, trigger, target };
+  }
+
+  closedLanes(limit = 10, withinMs = 7 * 24 * 60 * 60_000): ClosedLane[] {
+    const since = new Date(this.store.clock.now().getTime() - withinMs).toISOString();
+    return this.store.listLanes({ includeClosed: true })
+      .filter((lane) => lane.closedAt && lane.closedAt >= since)
+      .sort((a, b) => b.closedAt!.localeCompare(a.closedAt!) || b.number - a.number)
+      .slice(0, limit)
+      .map((lane) => {
+        const turn = this.store.latestLaneTurn(lane.id, false);
+        const task = turn?.taskId ? this.store.requireTask(turn.taskId) : null;
+        // General's day task is shared by the whole day, so a lane that worked there is named by its question.
+        const general = task ? this.store.requireGoal(task.goalId).general : false;
+        const asked = turn && general ? this.store.requestRoot(turn.userEventId).payload.text.trim().slice(0, 120) : null;
+        return { id: lane.id, number: lane.number, openedAt: lane.openedAt, closedAt: lane.closedAt!, task: asked || (task?.title ?? null) };
+      });
+  }
+
   /** The folder new work is bound to, when it still exists. */
   workingFolder(): Workspace | null {
     const id = this.settings.workingFolder;
@@ -315,7 +341,7 @@ export class Runtime {
     if (!Object.hasOwn(PROVIDER_DEFAULTS, provider)) throw new SettingsError(`Unknown provider "${provider}".`);
     const env = this.env();
     const keys = PROVIDER_DEFAULTS[provider as Provider].keys;
-    if (provider !== "openrouter" && !keys.some((k) => env[k])) throw new SettingsError(`Add ${keys[0]} to list its models.`);
+    if (provider !== "openrouter" && !KEYLESS_PROVIDERS.includes(provider) && !(keys as readonly string[]).some((k) => env[k])) throw new SettingsError(`Add ${keys[0]} to list its models.`);
     try {
       return await (this.deps.listModels ?? listModels)(provider, env);
     } catch (error) {
@@ -524,7 +550,7 @@ export class Runtime {
 
   /** The environment models and MCP servers see: the data folder's keys over the process's. */
   private env(): Record<string, string | undefined> {
-    return { ...(this.deps.env ?? process.env), ...readKeys(this.config.keysPath) };
+    return { ...(this.deps.env ?? process.env), ...readKeys(this.config.keysPath), SOCRATES_OLLAMA_URL: this.settings.ollama.url };
   }
 
   /**
@@ -537,7 +563,7 @@ export class Runtime {
       ? { ...this.settings.titler, source: "settings" }
       : PROVIDER_DEFAULTS.openrouter.keys.some((k) => env[k]) ? { ...DEFAULT_TITLER, source: "detected" } : router;
     this.models = { ...this.models, titler };
-    try { this.titler = withRecording((this.deps.makeModel ?? makeModel)(titler.provider, titler.model, env), (call) => this.saveCall(call, env)); }
+    try { this.titler = withRecording((this.deps.makeModel ?? makeModel)(titler.provider, titler.model, env, { contextTokens: this.settings.contextTokens }), (call) => this.saveCall(call, env)); }
     catch (error) { this.titler = null; this.log(`chat names unavailable: ${redact(message(error), env)}`); }
   }
 
@@ -588,7 +614,8 @@ export class Runtime {
     const automatic = PROVIDER_DEFAULTS.openrouter.keys.some((k) => env[k]);
     const router: ModelInUse = this.settings.router
       ? { provider: this.settings.router.provider, model: this.settings.router.model, source: "settings" }
-      : automatic ? { ...DEFAULT_ROUTER, source: "detected" } : { provider: chat.provider, model: PROVIDER_DEFAULTS[chat.provider as Provider].router, source: chat.source };
+      // A provider with no router of its own (Ollama) routes with the chat model.
+      : automatic ? { ...DEFAULT_ROUTER, source: "detected" } : { provider: chat.provider, model: PROVIDER_DEFAULTS[chat.provider as Provider].router || chat.model, source: chat.source };
     // DEFAULT_ROUTER thinks at "low"; a provider's own router at the level its defaults name, if any.
     const ownEffort = (PROVIDER_DEFAULTS[chat.provider as Provider] as { routerEffort?: Effort } | undefined)?.routerEffort;
     const routerEffort: Effort | undefined = this.settings.router?.effort ?? (this.settings.router ? undefined : automatic ? "low" : ownEffort);
@@ -609,9 +636,11 @@ export class Runtime {
     try {
       // Recording sits inside the thinking level, so a call is saved as it was sent.
       const recorded = (client: ModelClient) => withRecording(client, (call) => this.saveCall(call, env));
-      model = withEffort(recorded(build(chat.provider, chat.model, env, { vision })), () => this.effortInUse(), () => this.models.chat?.effort?.maxOutputTokens);
-      routerModel = recorded(build(router.provider, router.model, env));
-      if (compactor) compactorModel = recorded(build(compactor.provider, compactor.model, env));
+      // Every model is told the context limit; a local Ollama model is loaded with room for it.
+      const contextTokens = this.settings.contextTokens;
+      model = withEffort(recorded(build(chat.provider, chat.model, env, { vision, contextTokens })), () => this.effortInUse(), () => this.models.chat?.effort?.maxOutputTokens);
+      routerModel = recorded(build(router.provider, router.model, env, { contextTokens }));
+      if (compactor) compactorModel = recorded(build(compactor.provider, compactor.model, env, { contextTokens }));
       this.startTitler(env, router);
     } catch (error) {
       this.setup.push(redact(error instanceof ModelError && error.kind === "authentication" ? `${error.message} Add it in settings.` : `The chat model cannot start: ${message(error)}`, env));
@@ -621,6 +650,8 @@ export class Runtime {
       store: this.store,
       hasQueuedTask: id => this.hasQueuedTask(id),
       model,
+      // The context limit the user chose; compaction's every threshold scales with it (agent-harness.md, "Context limit").
+      budgets: scaleBudgets(this.settings.contextTokens),
       routerModel,
       ...(routerEffort ? { routerEffort } : {}),
       ...(compactorModel ? { compactorModel } : {}),

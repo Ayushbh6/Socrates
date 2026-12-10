@@ -28,6 +28,16 @@ export interface AttachmentView {
   bytes: number;
 }
 
+/** A lane closed with ×: its history stays readable and it can be opened again (web.md, "Sidebar"). */
+export interface ClosedLane {
+  id: string;
+  number: number;
+  openedAt: string;
+  closedAt: string;
+  /** The task it worked last. */
+  task: string | null;
+}
+
 export interface Lane {
   id: string;
   number: number;
@@ -64,6 +74,10 @@ export interface Status {
   timeZone: string;
   busy: boolean;
   lanes: Lane[];
+  /** Lanes closed in the last week, newest first; older servers leave it out. */
+  closedLanes?: ClosedLane[];
+  /** The context limit in use and where compaction starts (trigger) and what it compacts to (target); older servers leave it out. */
+  context?: { ceiling: number; trigger: number; target: number };
   workingFolder: { id: string; name: string; path: string } | null;
   seq: number;
 }
@@ -100,6 +114,10 @@ export interface Settings {
   prices: Record<string, { input: number; cachedInput: number | null; cacheWrite: number | null; output: number }>;
   /** The OpenRouter model that turns the microphone's speech into text, and its language (null: detected). */
   voice?: { model: string; language: string | null };
+  /** The largest request Socrates sends, in tokens (default 180,000); compaction scales with it. */
+  contextTokens?: number;
+  /** Where a local Ollama listens. */
+  ollama?: { url: string };
 }
 
 /** A model provider, its default models and the keys it reads. */
@@ -318,6 +336,7 @@ export interface LiveState {
   access: Access;
   busy: boolean;
   lanes: Lane[];
+  closedLanes?: ClosedLane[];
   /** The tasks with a message working in them now (standard mode's busy chats). */
   working?: { goal: number; task: number }[];
   /** Waiting messages: for the main conversation, or for their standard-mode chat. */
@@ -401,6 +420,7 @@ export type Command =
   | { type: "cancel"; conversation: string; chat?: ChatChoice }
   | { type: "approve"; approval: string; granted: boolean }
   | { type: "close_lane"; lane: string }
+  | { type: "reopen_lane"; lane: string }
   | { type: "terminal_open" | "terminal_shut" | "terminal_stop" | "terminal_restart" | "terminal_dismiss"; session: string }
   | { type: "terminal_input"; session: string; data: string }
   | { type: "terminal_resize"; session: string; cols: number; rows: number };

@@ -34,10 +34,11 @@ describe("the board", () => {
       act("lane_2", { kind: "routed", turnId: "t3", projectTurn: 3, ...route("Server tests"), lane: 2 }),
       act("lane_2", { kind: "tool_started", turnId: "t3", task: "g2/t3", handle: "e2", line: "terminal: pnpm test", call: { kind: "terminal", verb: "Ran", active: "Running", target: "pnpm test", detail: null } }),
     );
-    const list = strands(m, now);
+    const list = strands(m, now, (goal) => goal === 1);
     expect(list.map((s) => [s.conversation, s.label, s.title, s.status, s.step, s.closable])).toEqual([
       ["main", "Main", "Hero on mobile", "working", "Reading hero.css", false],
-      ["lane_1", "Lane 1", "General · Sat 8 Nov", "working", null, false],
+      // General's day task is shared by every question that day, so the chip names the question (title null).
+      ["lane_1", "Lane 1", null, "working", null, false],
       ["lane_2", "Lane 2", "Server tests", "waiting", "Running pnpm test", false],
     ]);
     expect(line(list[0]!, now)).toBe("Reading hero.css · 1m");

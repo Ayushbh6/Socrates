@@ -27,6 +27,8 @@ export interface ContextBudgets {
   projectContextMax: number;
   /** A chat holds at most this many compactions; the next trigger rolls it over. */
   maxCompactionsPerChat: number;
+  /** General's chronological cross-day history in total. */
+  generalHistory: number;
 }
 
 export const DEFAULT_BUDGETS: ContextBudgets = {
@@ -40,4 +42,37 @@ export const DEFAULT_BUDGETS: ContextBudgets = {
   retrievedMax: 8_000,
   projectContextMax: 3_000,
   maxCompactionsPerChat: 5,
+  generalHistory: 30_000,
 };
+
+/** The context limit Socrates was built and measured at: the default ceiling. */
+export const DEFAULT_CONTEXT_TOKENS = DEFAULT_BUDGETS.ceiling;
+/** The smallest and largest ceilings a user may choose (Settings > Context). */
+export const MIN_CONTEXT_TOKENS = 40_000;
+export const MAX_CONTEXT_TOKENS = 1_000_000;
+
+/**
+ * The budgets for a chosen ceiling (agent-harness.md, "Context limit"): the
+ * same policy scaled, so compaction still runs at 8/9 of the ceiling and
+ * compacts to 4/9 of it, and every window keeps its share. Three sizes stay
+ * put: a checkpoint's size is written into the compactor's prompt, and
+ * recalled history and project context never grow past their defaults.
+ */
+export function scaleBudgets(ceiling: number): ContextBudgets {
+  const limit = Math.min(MAX_CONTEXT_TOKENS, Math.max(MIN_CONTEXT_TOKENS, Math.round(ceiling)));
+  const share = (value: number) => Math.round((value * limit) / DEFAULT_BUDGETS.ceiling);
+  const d = DEFAULT_BUDGETS;
+  return {
+    trigger: share(d.trigger),
+    target: share(d.target),
+    ceiling: limit,
+    verbatimWindow: share(d.verbatimWindow),
+    intactWindow: share(d.intactWindow),
+    previousTurn: share(d.previousTurn),
+    summaryMax: d.summaryMax,
+    retrievedMax: Math.min(d.retrievedMax, share(d.retrievedMax)),
+    projectContextMax: Math.min(d.projectContextMax, share(d.projectContextMax)),
+    maxCompactionsPerChat: d.maxCompactionsPerChat,
+    generalHistory: share(d.generalHistory),
+  };
+}

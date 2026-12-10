@@ -18,6 +18,8 @@ export interface EventPayloads {
   /** A parallel lane (agent-harness.md, "Lanes"); numbers are never reused. */
   lane_opened: { lane_id: string; lane_number: number };
   lane_closed: { lane_id: string };
+  /** A closed lane opened again, with its number and history (web.md, "Sidebar"). */
+  lane_reopened: { lane_id: string };
   /**
    * The user asked this turn's question again in another task (its
    * `redo_turn_id`), because the router put it in the wrong one. The turn is

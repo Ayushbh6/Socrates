@@ -50,6 +50,8 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
 
   const lanes = app.model.live?.lanes ?? app.status?.lanes ?? [];
   const lane = lanes.find((l) => l.id === conversation) ?? null;
+  // A closed lane opened from the sidebar is read, not written to: messages go to main (web.md, "Sidebar").
+  const closedLane = lane ? null : (app.model.live?.closedLanes ?? app.status?.closedLanes ?? []).find((l) => l.id === conversation) ?? null;
   const board = strands(app.model).length > 0;
   // A lane that closed takes the canvas back to main. A lane the page follows into can be named by
   // its first activity before the live state lists it, so only a lane once listed and now gone counts as closed.
@@ -142,7 +144,7 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
             <Strands app={app} conversation={conversation} onOpen={(id) => { setConversation(id); setSelected(null); setFollowing(null); setSent(null); }} onTerminal={dock.select} />
           ) : conversation !== "main" && (
             <button type="button" className="chip lane-chip" onClick={() => { setConversation("main"); setSelected(null); }}>
-              Lane {lane?.number} <X aria-hidden />
+              Lane {lane?.number ?? closedLane?.number}{closedLane ? " (closed)" : ""} <X aria-hidden />
             </button>
           )}
         </AppHeader>
@@ -151,7 +153,12 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
 
         <main className="flow-stage" ref={stage}>
           <div className="flow-column" ref={column}>
-            {exchange && selected && !latest && (
+            {closedLane ? (
+              <p className="history-notice">
+                Lane {closedLane.number} is closed <button type="button" onClick={() => store.reopenLane(closedLane.id)}>Reopen it</button>
+                <button type="button" onClick={() => { setConversation("main"); setSelected(null); }}>Back to Main</button>
+              </p>
+            ) : exchange && selected && !latest && (
               <p className="history-notice">
                 An earlier question <button type="button" onClick={() => setSelected(null)}>Return to the latest</button>
               </p>
@@ -173,10 +180,11 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
       <Composer
         app={app}
         statusTarget={conversation === "main" && goal && !goal.general && route ? { goal: goal.number, task: route.task.number } : undefined}
-        conversation={conversation}
+        conversation={closedLane ? "main" : conversation}
         laneNumber={lane?.number ?? null}
+        {...(closedLane ? { placeholder: `Lane ${closedLane.number} is closed. A message here goes to Main…` } : {})}
         onModel={onSettings}
-        onSent={(id) => { setSent(id); setSelected(null); setKeep(null); if (conversation === "main" && app.model.live?.busy) setFollowing(id); }}
+        onSent={(id) => { if (closedLane) setConversation("main"); setSent(id); setSelected(null); setKeep(null); if ((closedLane || conversation === "main") && app.model.live?.busy) setFollowing(id); }}
         keep={conversation === "main" && keep ? { choice: keep, title: app.goals.find((g) => g.number === keep.goal)?.tasks.find((t) => t.number === keep.task)?.title ?? "this task" } : undefined}
         onUnkeep={() => setKeep(null)}
         onNewLane={(text, attachments) => {
@@ -199,15 +207,13 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
         conversation={conversation}
         selected={selected ?? null}
         onClose={() => setSidebar(false)}
-        onConversation={(c) => {
-          setSent(null);
-          setConversation(c);
-          setSelected(null);
-          setSidebar(false);
-        }}
-        onSelect={(key) => {
-          setSent(null);
-          setSelected(key);
+        onOpen={(c, key) => {
+          // A closed lane chosen here stays on the canvas; its history is loaded on demand.
+          if (c !== "main" && !lanes.some((l) => l.id === c)) {
+            listed.current.delete(c);
+            void store.loadConversation(c);
+          }
+          setView((v) => ({ ...v, conversation: c, selected: key, sent: null, following: null }));
           setSidebar(false);
         }}
       />
