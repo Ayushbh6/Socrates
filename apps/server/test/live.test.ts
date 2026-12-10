@@ -678,6 +678,12 @@ describe("S2 closure regressions", () => {
     await p.next((m) => m.type === "activity" && m.kind === "lane" && m.state === "closed");
     expect(rt.store.getLane(lane)?.closedAt).not.toBeNull();
     expect(rt.store.conversationMessages(lane, { limit: 30 })).toHaveLength(1);
+    expect((await p.next((m) => m.type === "state" && (m.closedLanes ?? []).length === 1)).closedLanes[0]).toMatchObject({ id: lane, number: 1 });
+    p.send({ type: "reopen_lane", lane });
+    await p.next((m) => m.type === "activity" && m.kind === "lane" && m.state === "opened" && m.laneId === lane);
+    const reopened = await p.next((m) => m.type === "state" && m.lanes.some((l: { id: string }) => l.id === lane));
+    expect(reopened.closedLanes).toEqual([]);
+    expect(rt.store.getLane(lane)?.closedAt).toBeNull();
   });
 
   it("broadcasts configuration readiness to every tab and resumes the queue after rebuilding", async () => {

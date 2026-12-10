@@ -498,6 +498,14 @@ describe("lanes", () => {
     expect(store.listLanes().map((l) => l.number)).toEqual([1]);
     expect(store.openLane().number).toBe(3);
 
+    // A closed lane can be opened again, keeping its number and what was asked in it.
+    store.closeLane(a.id);
+    expect(store.reopenLane(a.id).closedAt).toBeNull();
+    expect(store.reopenLane(a.id).closedAt).toBeNull();
+    expect(store.listEvents().filter((e) => e.type === "lane_reopened")).toHaveLength(1);
+    expect(store.listLanes().map((l) => l.number)).toEqual([1, 3]);
+    expect(store.currentBinding(a.id)!.task.id).toBe(side.id);
+
     const rebuilt = LedgerStore.open({ path: ":memory:", clock });
     rebuilt.restoreEvents(store.listEvents());
     expect(rebuilt.listLanes({ includeClosed: true })).toEqual(store.listLanes({ includeClosed: true }));

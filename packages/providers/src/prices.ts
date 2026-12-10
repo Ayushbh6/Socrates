@@ -28,6 +28,8 @@ export function splitModelId(id: string): [string, string] {
  * Null when the model is not on the list or the list cannot be reached.
  */
 export async function listPrice(provider: string, model: string, env: Record<string, string | undefined> = process.env, fetcher: typeof fetch = fetch): Promise<Price | null> {
+  // A local model costs nothing per token.
+  if (provider === "ollama") return { input: 0, output: 0, cachedInput: null, cacheWrite: null };
   try {
     let id = openRouterId(provider, model);
     if (provider === "deepseek") {

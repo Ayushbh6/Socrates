@@ -1,7 +1,7 @@
 import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { EFFORT_LABELS, PROVIDER_LABELS, filterModels } from "../lib/models";
+import { PROVIDER_LABELS, effortLabel, filterModels } from "../lib/models";
 import { type AppState, store } from "../lib/store";
 import type { Effort, ListedModel, Provider } from "../lib/types";
 import { Popover } from "./Popover";
@@ -34,8 +34,8 @@ export function ModelMenu({ app, onSettings }: { app: AppState; onSettings: () =
     setError(null);
     Promise.all([api.providers(), api.keys()]).then(([all, keys]) => {
       if (!current) return;
-      // Only a provider with a key can answer, so only those are offered.
-      const usable = all.filter((p) => p.keys.some((k) => keys[k]));
+      // Only a provider with a key can answer, so only those are offered; Ollama needs none.
+      const usable = all.filter((p) => p.keys.some((k) => keys[k]) || p.name === "ollama");
       // The provider in use first.
       usable.sort((a, b) => Number(b.name === chat?.provider) - Number(a.name === chat?.provider));
       setProviders(usable);
@@ -84,6 +84,8 @@ export function ModelMenu({ app, onSettings }: { app: AppState; onSettings: () =
               const { shown, more } = listing && "models" in listing ? filterModels(listing.models, query, SHOWN_PER_PROVIDER) : { shown: [], more: 0 };
               // While searching, a provider with nothing to offer is left out.
               if (query.trim() && listing && "models" in listing && !shown.length && !(typed && !known)) return null;
+              // An Ollama that is not running, or has no chat models, is left out unless it is in use.
+              if (p.name === "ollama" && chat.provider !== "ollama" && (!listing || "error" in listing || !listing.models.length)) return null;
               return (
                 <section key={p.name} aria-label={PROVIDER_LABELS[p.name] ?? p.name}>
                   <p className="menu-title">{PROVIDER_LABELS[p.name] ?? p.name}</p>
@@ -121,7 +123,8 @@ export function ModelMenu({ app, onSettings }: { app: AppState; onSettings: () =
  * Socrates works.
  */
 export function EffortMenu({ app }: { app: AppState }) {
-  const effort = app.status?.models.chat?.effort;
+  const chat = app.status?.models.chat;
+  const effort = chat?.effort;
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!effort?.levels.length) return null;
@@ -138,14 +141,14 @@ export function EffortMenu({ app }: { app: AppState }) {
   return (
     <div className="chip-anchor">
       <button type="button" className="composer-model" onClick={() => setOpen(!open)} aria-expanded={open} title="How hard the model thinks">
-        {current ? EFFORT_LABELS[current] : "Thinking"} <ChevronDown aria-hidden />
+        {current ? effortLabel(chat?.provider, current) : "Thinking"} <ChevronDown aria-hidden />
       </button>
       {open && (
         <Popover onClose={() => setOpen(false)} className="effort-menu" align="right" above>
           <p className="menu-title">Thinking</p>
           {[...effort.levels].reverse().map((level) => (
             <button key={level} type="button" className="menu-item" role="menuitem" onClick={() => choose(level)}>
-              <span className="menu-text"><strong>{EFFORT_LABELS[level]}</strong>{level === effort.default && <small>Default</small>}</span>
+              <span className="menu-text"><strong>{effortLabel(chat?.provider, level)}</strong>{level === effort.default && <small>Default</small>}</span>
               {level === current && <Check aria-hidden className="menu-check" />}
             </button>
           ))}

@@ -929,6 +929,10 @@ export class LedgerStore {
         const p = e.payload as EventPayloads["lane_closed"];
         this.run("UPDATE lanes SET closed_at = ? WHERE id = ?", e.at, p.lane_id); break;
       }
+      case "lane_reopened": {
+        const p = e.payload as EventPayloads["lane_reopened"];
+        this.run("UPDATE lanes SET closed_at = NULL WHERE id = ?", p.lane_id); break;
+      }
       case "turn_moved_to_lane": {
         const p = e.payload as EventPayloads["turn_moved_to_lane"];
         this.run("UPDATE turns SET lane_id = ? WHERE id = ?", p.lane_id, e.turn_id); break;
@@ -2098,6 +2102,17 @@ export class LedgerStore {
       if (lane.closedAt) return lane;
       const event = this.appendEvent("lane_closed", { lane_id: laneId });
       this.run("UPDATE lanes SET closed_at = ? WHERE id = ?", event.at, laneId);
+      return this.requireLane(laneId);
+    });
+  }
+
+  /** A closed lane opened again: the same number and history, open for new messages. */
+  reopenLane(laneId: string): Lane {
+    return this.transaction(() => {
+      const lane = this.requireLane(laneId);
+      if (!lane.closedAt) return lane;
+      this.appendEvent("lane_reopened", { lane_id: laneId });
+      this.run("UPDATE lanes SET closed_at = NULL WHERE id = ?", laneId);
       return this.requireLane(laneId);
     });
   }

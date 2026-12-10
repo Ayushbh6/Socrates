@@ -1,6 +1,10 @@
 import type { Effort, ListedModel } from "./types";
 
-export const PROVIDER_LABELS: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini", openrouter: "OpenRouter", deepseek: "DeepSeek" };
+export const PROVIDER_LABELS: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Gemini", openrouter: "OpenRouter", deepseek: "DeepSeek", ollama: "Ollama (local)" };
+
+/** A thinking level's name for a provider: Ollama only turns thinking on or off. */
+export const effortLabel = (provider: string | undefined, level: Effort): string =>
+  provider === "ollama" ? (level === "off" ? "Off" : "On") : EFFORT_LABELS[level];
 
 export const EFFORT_LABELS: Record<Effort, string> = { off: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 

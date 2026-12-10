@@ -405,6 +405,10 @@ export class Socrates {
   }
 
   /** Close an idle lane; its history stays in the ledger. */
+  reopenLane(laneId: string): Lane {
+    return this.store.reopenLane(laneId);
+  }
+
   closeLane(laneId: string): Lane {
     if (this.laneRuns.has(laneId)) throw new SocratesBusyError("lane_running", "This lane is still working; stop it before closing it.");
     return this.store.closeLane(laneId);
@@ -959,7 +963,7 @@ export class Socrates {
     store.recordMemoriesSurfaced(remembered.ids, "candidates", { goal_id: goal.id, task_id: turn.taskId, chat_id: turn.chatId, turn_id: turn.id });
     const turnNow = store.clock.now();
     const activitySnapshot = goal.general ? renderActivity(store, turnNow, this.options.timeZone, turn.userEventId) : undefined;
-    let generalHistoryBudget = 30_000;
+    let generalHistoryBudget = this.budgets.generalHistory;
     const assemble = (previousTurn?: number) => {
       if (previousTurn !== undefined) generalHistoryBudget = Math.min(generalHistoryBudget, previousTurn);
       const assembled = assembleContext({

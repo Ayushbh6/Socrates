@@ -62,6 +62,7 @@ const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cancel"), conversation: z.union([z.literal("main"), Id]), chat: Chat.optional() }).strict(),
   z.object({ type: z.literal("approve"), approval: Id, granted: z.boolean() }).strict(),
   z.object({ type: z.literal("close_lane"), lane: Id }).strict(),
+  z.object({ type: z.literal("reopen_lane"), lane: Id }).strict(),
   // The terminal panel (architecture/server.md, "Terminal panel").
   z.object({ type: z.literal("terminal_open"), session: Session }).strict(),
   z.object({ type: z.literal("terminal_shut"), session: Session }).strict(),
@@ -269,6 +270,7 @@ export class LiveHub {
       settings: this.runtime.settings,
       busy: socrates?.busy ?? false,
       lanes: this.runtime.lanes(),
+      closedLanes: this.runtime.closedLanes(),
       working: this.working(),
       queue: this.queue.map((q) => ({ id: q.id, text: q.text, ...(q.attachments.length ? { attachments: q.attachments.map(viewOf) } : {}), ...(q.chat ? { chat: q.chat } : {}), ...(q.replyTo ? {replyTo: q.replyTo} : {}) })),
       approvals: [...this.approvals.values()].map((a) => a.view),
@@ -396,6 +398,10 @@ export class LiveHub {
       case "close_lane":
         if (!this.runtime.store.getLane(command.lane)) throw new LiveError("not_found", "There is no such lane.");
         this.socrates().closeLane(command.lane);
+        return this.publishState();
+      case "reopen_lane":
+        if (!this.runtime.store.getLane(command.lane)) throw new LiveError("not_found", "There is no such lane.");
+        this.socrates().reopenLane(command.lane);
         return this.publishState();
       case "terminal_open":
         return this.terminals.open(socket, command.session);

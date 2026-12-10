@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { useDialog } from "../lib/dialog";
 import { type AppState, store } from "../lib/store";
-import { EFFORT_LABELS, PROVIDER_LABELS } from "../lib/models";
+import { EFFORT_LABELS, PROVIDER_LABELS, effortLabel } from "../lib/models";
 import type { Effort, Embeddings, ListedModel, MemoryKind, MemoryView, ModelChoice, ModelInUse, Provider, WorkMemoryGoalView, WorkMemoryPart } from "../lib/types";
 import { AccessControls } from "./AccessMenu";
 import { type ThemeChoice, setThemeChoice, useTheme } from "../lib/theme";
@@ -31,6 +31,8 @@ export function SettingsDialog({ app, onClose }: { app: AppState; onClose: () =>
         </div>
         <Appearance />
         <Models app={app} providers={providers} />
+        <ContextLimit app={app} />
+        <OllamaSection app={app} />
         <ChatNames app={app} providers={providers} />
         <VoiceSection app={app} />
         <Keys providers={providers} />
@@ -154,7 +156,7 @@ function Models({ app, providers }: { app: AppState; providers: Provider[] }) {
         <option value="">{auto}</option>
         {providers.map((p) => <option key={p.name} value={p.name}>{PROVIDER_LABELS[p.name] ?? p.name}</option>)}
       </select>
-      <input value={choice?.model ?? ""} disabled={!choice} placeholder="the provider's default" onChange={(e) => choice && set(typed(choice, e.target.value))} aria-label={`${label} model`} spellCheck={false} list={`models-${label}`} />
+      <input value={choice?.model ?? ""} disabled={!choice} placeholder={choice?.provider === "ollama" ? "one of your Ollama models" : "the provider's default"} onChange={(e) => choice && set(typed(choice, e.target.value))} aria-label={`${label} model`} spellCheck={false} list={`models-${label}`} />
       <datalist id={`models-${label}`}>{listed.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
     </div>
   );
@@ -176,6 +178,63 @@ function Models({ app, providers }: { app: AppState; providers: Provider[] }) {
       </div>
     </Section>
   );
+}
+
+/** The context limits offered at a click, in tokens; any other value can be typed. */
+const CONTEXT_PRESETS = [64_000, 96_000, 128_000, 180_000, 256_000, 400_000, 1_000_000];
+const DEFAULT_CONTEXT = 180_000;
+const MIN_CONTEXT = 40_000;
+const MAX_CONTEXT = 1_000_000;
+const kTokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1_000)}K`);
+
+/**
+ * The largest request Socrates sends (agent-harness.md, "Context limit").
+ * Compaction keeps its shape at any size: it starts at 8/9 of the limit and
+ * compacts to about 4/9 of it, as 160K and 80K do at the default 180K.
+ */
+function ContextLimit({ app }: { app: AppState }) {
+  const saved = app.settings?.contextTokens ?? DEFAULT_CONTEXT;
+  const [thousands, setThousands] = useState(Math.round(saved / 1_000));
+  const { busy, save, feedback } = useSave();
+  const value = thousands * 1_000;
+  const valid = Number.isInteger(thousands) && value >= MIN_CONTEXT && value <= MAX_CONTEXT;
+  const ollama = app.status?.models.chat?.provider === "ollama";
+  return <Section title="Context limit">
+    <p className="settings-hint">The largest request Socrates sends a model. When a long task's request reaches {kTokens(Math.round(value * 8 / 9))}, Socrates compacts it to about {kTokens(Math.round(value * 4 / 9))}, and every part of compaction scales with the limit. Default: 180K.</p>
+    <div className="context-presets" role="group" aria-label="Context limit presets">
+      {CONTEXT_PRESETS.map((n) => <button key={n} type="button" className="chip" data-on={value === n} disabled={busy} onClick={() => setThousands(n / 1_000)}>{kTokens(n)}{n === DEFAULT_CONTEXT ? " (default)" : ""}</button>)}
+      <label className="context-custom"><input type="number" aria-label="Context limit in thousands of tokens" min={MIN_CONTEXT / 1_000} max={MAX_CONTEXT / 1_000} step={1} value={thousands} disabled={busy} onChange={(e) => setThousands(Number(e.target.value))} />K tokens</label>
+    </div>
+    <p className="settings-hint">{ollama ? "Your chat model runs on Ollama: it is loaded with this much context plus 16K for its reply, so choose what fits the machine's memory (about 80K on a 64 GB Mac)." : "Lower it for a model with a small context, such as a local Ollama model; raise it for a model that holds more."} From 40K to 1M; saving restarts the models once Socrates is idle.</p>
+    <div className="settings-actions">{feedback}<button type="button" className="solid-button" disabled={busy || !valid || value === saved} onClick={() => save(() => store.saveSettings({ contextTokens: value }))}>Save context limit</button></div>
+  </Section>;
+}
+
+/**
+ * A local Ollama (agent-harness.md, "Ollama"): where it listens, and which of
+ * its models can chat with tools. An SSH or other tunnel to another
+ * machine's Ollama is a local port like any other.
+ */
+function OllamaSection({ app }: { app: AppState }) {
+  const saved = app.settings?.ollama?.url ?? "http://127.0.0.1:11434";
+  const [url, setUrl] = useState(saved);
+  const [found, setFound] = useState<{ models?: ListedModel[]; error?: string } | null>(null);
+  const { busy, save, feedback } = useSave();
+  const check = () => {
+    setFound(null);
+    api.models("ollama").then((models) => setFound({ models }), (e) => setFound({ error: e instanceof Error ? e.message : String(e) }));
+  };
+  return <Section title="Ollama">
+    <p className="settings-hint">Run local models through Ollama: choose one as the chat model above or in the composer's model menu. A tunnel to another machine's Ollama works too: give its local port.</p>
+    <div className="field-row">
+      <span className="field-label">Address</span>
+      <input value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Ollama address" spellCheck={false} placeholder="http://127.0.0.1:11434" />
+      <button type="button" className="quiet-button" disabled={busy || url.trim() !== saved} onClick={check}>Check</button>
+    </div>
+    {found?.error && <p className="setup-error" role="alert">{found.error}</p>}
+    {found?.models && <p className="settings-hint">{found.models.length ? `Chat models with tools: ${found.models.map((m) => m.id).join(", ")}.` : "Ollama answers, but has no model that can chat with tools."}</p>}
+    <div className="settings-actions">{feedback}<button type="button" className="solid-button" disabled={busy || !url.trim() || url.trim() === saved} onClick={() => save(async () => { await store.saveSettings({ ollama: { url: url.trim() } }); check(); })}>Save address</button></div>
+  </Section>;
 }
 
 /** Query the selected model, so levels from a previous selection cannot leak into the next. */
@@ -200,7 +259,7 @@ function RouterThinking({ choice, inUse, onChange }: { choice: ModelChoice | nul
     <select id="router-thinking" disabled={!provider || !model || !levels.length} value={choice ? choice.effort ?? "" : inUse?.effort?.current ?? ""}
       onChange={e => provider && model && onChange({ provider, model, effort: e.target.value as Effort || null })}>
       <option value="">Model default</option>
-      {levels.map(level => <option key={level} value={level}>{EFFORT_LABELS[level]}</option>)}
+      {levels.map(level => <option key={level} value={level}>{effortLabel(provider, level)}</option>)}
     </select>
     <span className="settings-hint">{loaded?.key === key && loaded.error ? loaded.error : !levels.length ? loaded?.key === key ? "No thinking levels reported for this model." : "Loading thinking levels…" : "Applies to the router independently of the chat model."}</span>
   </div>;

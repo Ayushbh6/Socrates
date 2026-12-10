@@ -156,9 +156,10 @@ export function activityOf(store: LedgerStore, event: StoredEvent): Activity | n
       return { ...base, kind: "steered", turnId: turn.id, steeredTurnId: p.steered_turn_id, steeredSeq: steered ? store.requestRoot(steered.id).seq : null, text: p.text };
     }
     case "lane_opened":
+    case "lane_reopened":
     case "lane_closed": {
       const laneId = (event.payload as EventPayloads["lane_opened"]).lane_id;
-      return { ...base, conversation: laneId, kind: "lane", laneId, number: store.requireLane(laneId).number, state: event.type === "lane_opened" ? "opened" : "closed" };
+      return { ...base, conversation: laneId, kind: "lane", laneId, number: store.requireLane(laneId).number, state: event.type === "lane_closed" ? "closed" : "opened" };
     }
     case "approval_decided": {
       const p = event.payload as EventPayloads["approval_decided"];

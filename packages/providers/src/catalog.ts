@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { EFFORTS, type Effort } from "@socrates/contracts";
 import { claudeModel } from "./claude-models";
+import { OLLAMA_DEFAULT_URL, OLLAMA_EFFORTS, ollamaModels, ollamaShow } from "./ollama";
 
 /**
  * What the providers say about their models (architecture/agent-harness.md,
@@ -109,6 +110,11 @@ export async function detectEfforts(provider: string, model: string, env: Record
       const caps = claudeModel(model);
       return caps.levels.length ? withLimit({ levels: caps.levels, default: caps.default }, caps.maxOutputTokens) : NO_EFFORTS;
     }
+    if (provider === "ollama") {
+      // Ollama switches thinking on or off; a model that thinks does so by default.
+      const info = await ollamaShow(env.SOCRATES_OLLAMA_URL || OLLAMA_DEFAULT_URL, model, fetcher);
+      return info.capabilities.includes("thinking") ? { levels: OLLAMA_EFFORTS, default: "high" } : NO_EFFORTS;
+    }
     if (provider === "deepseek") {
       const entry = (await deepSeekModels(env, fetcher)).find((m) => m.id === model);
       // Every DeepSeek model can also answer without thinking (`thinking: { type: "disabled" }`).
@@ -147,6 +153,8 @@ function levelsOf(named: string[], fallback: string | null | undefined): EffortL
  */
 export async function listModels(provider: string, env: Record<string, string | undefined> = process.env, fetcher: Fetch = fetch): Promise<ListedModel[]> {
   switch (provider) {
+    case "ollama":
+      return ollamaModels(env.SOCRATES_OLLAMA_URL || OLLAMA_DEFAULT_URL, fetcher);
     case "deepseek":
       return (await deepSeekModels(env, fetcher)).map((m) => ({ id: m.id, ...(m.name ? { name: m.name } : {}) }));
     case "openrouter":

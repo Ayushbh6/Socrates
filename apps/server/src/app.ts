@@ -149,6 +149,8 @@ export async function buildServer({ runtime, token, replayMax, webRoot = WEB_ROO
       timeZone: runtime.timeZone,
       busy: runtime.socrates?.busy ?? false,
       lanes: runtime.lanes(),
+      closedLanes: runtime.closedLanes(),
+      context: runtime.contextBudget(),
       workingFolder: folder ? { id: folder.id, name: folder.name, path: folder.rootPath } : null,
       recovered: runtime.recovered,
       // The event this status reflects: a page passes it to the live connection's `hello`.
