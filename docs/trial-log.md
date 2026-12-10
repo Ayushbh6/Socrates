@@ -379,6 +379,10 @@ Three kinds of entry: what was asked, what was changed, and what Socrates sugges
 
 109. **Socrates 2.0.3 (2026-12-10).** **Asked:** "Go ahead, merge everything, release a new version", with npm left for the user to approve. PRs 7 (entry 107) and 8 (entry 108) are merged, every package is versioned `2.0.3`, tagged `v2.0.3`, released on GitHub without the latest mark (0.1's launcher follows GitHub's latest release), and `@socrates-ai/cli` 2.0.3 is published to npm as `latest`.
 
+110. **After a reload, Main still showed the lane's question (2026-12-10).** **Asked:** on 2.0.3, "I just see the same message in both the lanes": both chips still read "Review ITG sammy work so far" and Main's canvas and notes showed the ITG review. **Found:** entry 108 relied on `handedAway`, which required no answer. Live, main's copy of a handed question has none, but main's history includes the lane's answer and work (`views.ts` gives a handed part its answer), so after any reload the question no longer counted as handed away, and the chip, the canvas and the notes all took it as main's newest. Entry 108's tests built the board from live activity only. **Done:** a question counts as handed away when it is done and every part was handed off, answer or not; a compound message with a part answered in main still counts as main's. Choosing the handed question in main's sidebar still shows the lane's answer. **Checked** on a disposable copy of `~/.socrates-v2` served from the fix: Main's chip reads "Create agent branch and start testing", Lane 1's "Review ITG sammy work so far", and choosing Main shows its own question. **Checks:** two new tests built from history, both fail on the old rule; typecheck, web build and the full test suite.
+
+111. **Socrates 2.0.4 (2026-12-10).** **Asked:** the standing go-ahead to fix and release. Every package is versioned `2.0.4` (entry 110), tagged `v2.0.4`, released on GitHub without the latest mark, and `@socrates-ai/cli` 2.0.4 is published to npm as `latest`.
+
 ## Suggested
 
 From the launch review (entry 98):
