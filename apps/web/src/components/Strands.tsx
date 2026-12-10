@@ -1,5 +1,5 @@
 import { SquareTerminal, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { type Strand, strandTerminals, strands } from "../lib/strands";
 import { type AppState, store } from "../lib/store";
 
@@ -12,12 +12,14 @@ import { type AppState, store } from "../lib/store";
 export function Strands({ app, conversation, onOpen, onTerminal }: { app: AppState; conversation: string; onOpen: (conversation: string) => void; /** Show a terminal in the panel. */ onTerminal?: (id: string) => void }) {
   const now = useClock(10_000);
   const list = strands(app.model, now);
+  const row = useRef<HTMLElement>(null);
+  const edges = useOverflow(row, list.length, conversation);
   if (!list.length) return null;
   return (
-    <nav className="strands" aria-label="Work in progress">
+    <nav ref={row} className="strands" aria-label="Work in progress" data-crowded={list.length > CROWDED} data-more-left={edges.left} data-more-right={edges.right}>
       {list.map((s) => (
         <div key={s.conversation} className="strand" data-current={s.conversation === conversation} data-status={s.status} data-tone={s.tone}>
-          <button type="button" className="strand-open" onClick={() => onOpen(s.conversation)} title={s.message}>
+          <button type="button" className="strand-open" onClick={() => onOpen(s.conversation)} title={`${s.message.trim() || s.label}\n${line(s, now)}`}>
             <span className="lane-dot" data-running={s.running} data-waiting={s.waitingForApproval} />
             <span className="strand-body">
               <span className="strand-title">{s.title ?? (s.message.trim() || s.label)}</span>
@@ -32,6 +34,47 @@ export function Strands({ app, conversation, onOpen, onTerminal }: { app: AppSta
       ))}
     </nav>
   );
+}
+
+/** Past this many chips the row is crowded: each chip shows its task only, with its step in its tooltip. */
+const CROWDED = 3;
+
+/**
+ * Keeps every chip reachable when the row is wider than the header: a wheel
+ * scrolls it sideways, the chip being viewed is scrolled into sight, and the
+ * row says on which side more chips are hidden (drawn as a fade).
+ */
+function useOverflow(row: RefObject<HTMLElement | null>, count: number, current: string): { left: boolean; right: boolean } {
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+    };
+    const wheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      el.scrollLeft += event.deltaY;
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      resize.disconnect();
+      el.removeEventListener("scroll", measure);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [row, count]);
+  useEffect(() => {
+    const chip = row.current?.querySelector<HTMLElement>('.strand[data-current="true"]');
+    chip?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [row, current, count]);
+  return edges;
 }
 
 /** How many terminals the strand has running, in its colour; it opens the first in the panel. */

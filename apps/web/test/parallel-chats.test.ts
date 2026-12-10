@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allQuestions } from "../src/lib/chats";
 import { type Model, chatBusy, emptyModel, orbState, reduce } from "../src/lib/model";
-import type { Activity, ActivityBody, LiveState, PendingApproval, ServerMessage } from "../src/lib/types";
+import type { Activity, ActivityBody, HistoryItem, LiveState, PendingApproval, ServerMessage } from "../src/lib/types";
 
 let seq = 500;
 const at = (minute: number) => `2026-10-08T10:${String(minute).padStart(2, "0")}:00Z`;
@@ -47,6 +47,14 @@ describe("standard-mode chats working at once", () => {
     const all = allQuestions(m.conversations);
     expect(all.map((e) => [e.conversation, e.message])).toEqual([["lane-1", "Handed over"], ["main", "Later in main"]]);
     expect(all[0]!.answers).toEqual(["Done in the lane"]);
+  });
+
+  it("shows a question handed to a lane once after a reload too, where main's history carries the lane's answer", () => {
+    const part = (handedOff: boolean) => ({ turnId: "t1", projectTurn: 1, status: "completed" as const, ...chatA, chat: 1, lane: 1, handedOff, answer: "Done in the lane", interrupted: null, toolCalls: [] });
+    const item = (handedOff: boolean): HistoryItem => ({ id: "m1", seq: 1, at: at(1), message: "Handed over", attachments: [], unrouted: false, question: null, activities: [], parts: [part(handedOff)] });
+    let m = reduce(emptyModel(), { type: "history", conversation: "main", items: [item(true)] });
+    m = reduce(m, { type: "history", conversation: "lane-1", items: [item(false)] });
+    expect(allQuestions(m.conversations).map((e) => [e.conversation, e.message])).toEqual([["lane-1", "Handed over"]]);
   });
 
   it("says which chats work, and waits only for its own question's approval", () => {

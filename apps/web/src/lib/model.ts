@@ -283,6 +283,12 @@ function activity(model: Model, a: Activity | DraftArrived): Model {
       }
     }
   }
+  // A lane's answer to a question asked in main is main's to show too, as its saved history does, so it stays there once the lane is closed.
+  if (a.kind === "answer" && a.conversation !== "main") {
+    const main = result.conversations.main ?? [];
+    const asked = main.findIndex((e) => e.turns.includes(a.turnId) && e.steps.some((s) => s.kind === "handed_off"));
+    if (asked >= 0 && !main[asked]!.answers.includes(a.text)) result = withConversation(result, "main", main.map((e, i) => (i === asked ? { ...e, answers: [...e.answers, a.text] } : e)));
+  }
   return result;
 }
 

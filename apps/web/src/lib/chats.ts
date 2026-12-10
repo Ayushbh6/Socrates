@@ -90,7 +90,8 @@ export function allQuestions(conversations: Record<string, Exchange[]>): Exchang
   const lanes = Object.entries(conversations).flatMap(([id, list]) => (id === "main" ? [] : list));
   if (!lanes.length) return main;
   const inLanes = new Set(lanes.flatMap((e) => e.turns));
-  const kept = main.filter(e => {const work = e.turns.filter(t => t !== e.clarification?.turnId); return e.answers.length > 0 || !work.length || !work.every(t => inLanes.has(t));});
+  // Main's copy of a question whose work all ran in lanes is shown by the lanes' copies; it carries their answers too (live and from history), so answers do not make it main's.
+  const kept = main.filter(e => {const work = e.turns.filter(t => t !== e.clarification?.turnId); return !work.length || !work.every(t => inLanes.has(t));});
   return [...kept, ...lanes].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
