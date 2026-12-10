@@ -3,10 +3,11 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 import { store } from "../lib/store";
+import { scrollToShow } from "../lib/terminals";
 import { type Theme, useTheme } from "../lib/theme";
 import type { TerminalView } from "../lib/types";
 
-/** The smallest terminal the panel gives a program, however short the panel is. */
+/** The smallest terminal the panel gives a program, however short the panel is; a shorter panel scrolls to the rest. */
 const MIN_COLS = 40;
 const MIN_ROWS = 8;
 /** A panel being dragged taller tells the program its new size once it settles. */
@@ -90,6 +91,29 @@ export default function TerminalScreen({ view }: { view: TerminalView }) {
     terminal.loadAddon(fit);
     terminal.open(element);
 
+    // A terminal taller or wider than the panel (the smallest size, or an ended session's own size) scrolls inside it,
+    // and the panel keeps the cursor's row in view, as long as the user hasn't scrolled away from it.
+    let following = true;
+    /** Where the panel scrolls to show the cursor's row, or null when it shows. */
+    const toCursor = () => {
+      const screen = element.querySelector<HTMLElement>(".xterm-screen");
+      if (!screen || terminal.rows === 0) return null;
+      const height = screen.offsetHeight / terminal.rows;
+      const top = screen.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop + terminal.buffer.active.cursorY * height;
+      return scrollToShow({ top, bottom: top + height }, { scrollTop: element.scrollTop, height: element.clientHeight });
+    };
+    const follow = (always = false) => {
+      if (!always && !following) return;
+      following = true;
+      if (element.scrollHeight <= element.clientHeight) return;
+      const to = toCursor();
+      if (to !== null) element.scrollTop = to;
+    };
+    const scrolled = () => {
+      following = toCursor() === null;
+    };
+    element.addEventListener("scroll", scrolled, { passive: true });
+
     let sent = { cols: view.cols ?? 0, rows: view.rows ?? 0 };
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tell = (cols: number, rows: number) => {
@@ -105,6 +129,7 @@ export default function TerminalScreen({ view }: { view: TerminalView }) {
       const cols = Math.max(MIN_COLS, size.cols);
       const rows = Math.max(MIN_ROWS, size.rows);
       if (cols !== terminal.cols || rows !== terminal.rows) terminal.resize(cols, rows);
+      follow(true);
       if (!settle) return tell(cols, rows);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => tell(cols, rows), RESIZE_SETTLE_MS);
@@ -115,12 +140,15 @@ export default function TerminalScreen({ view }: { view: TerminalView }) {
       replay: (data, size) => {
         terminal.reset();
         if (size && (size.cols !== terminal.cols || size.rows !== terminal.rows)) terminal.resize(size.cols, size.rows);
-        terminal.write(data);
+        terminal.write(data, () => follow(true));
       },
       output: (data) => terminal.write(data),
     });
+    const moved = terminal.onCursorMove(() => follow());
     const keys = terminal.onData((data) => {
-      if (live.current) store.terminalInput(view.id, data);
+      if (!live.current) return;
+      follow(true);
+      store.terminalInput(view.id, data);
     });
     const observer = new ResizeObserver(() => fitNow(true));
     observer.observe(element);
@@ -128,6 +156,8 @@ export default function TerminalScreen({ view }: { view: TerminalView }) {
     return () => {
       if (timer) clearTimeout(timer);
       observer.disconnect();
+      element.removeEventListener("scroll", scrolled);
+      moved.dispose();
       keys.dispose();
       unwatch();
       terminal.dispose();
