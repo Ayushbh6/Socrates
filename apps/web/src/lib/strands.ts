@@ -1,4 +1,4 @@
-import type { Exchange, Model } from "./model";
+import { type Exchange, type Model, handedAway } from "./model";
 import { type OwnerTone, laneTone } from "./terminals";
 import type { TerminalView } from "./types";
 import { type ToolStep, callVerb } from "./work";
@@ -52,13 +52,17 @@ export function strands(model: Model, now = Date.now()): Strand[] {
     if (!lane.running && !lane.waitingForApproval && now - Date.parse(at) > STRAND_RECENT_MS) continue;
     out.push({ conversation: lane.id, label: `Lane ${lane.number}`, title: latest.route?.task.title ?? null, message: latest.message, status, step: latestStep(latest), at: status === "working" || status === "waiting" ? latest.at : at, running: lane.running, waitingForApproval: lane.waitingForApproval, closable: !lane.running && !lane.waitingForApproval, tone: laneTone(lane.number) });
   }
-  const main = (model.conversations.main ?? []).findLast((e) => e.state === "working" || e.state === "sending" || e.state === "waiting") ?? (out.length ? (model.conversations.main ?? []).at(-1) : undefined);
-  if (main) {
-    const status = main.state === "working" || main.state === "sending" ? "working" : main.state === "waiting" ? "waiting" : stateOf(main);
-    if (status && (out.length || status === "working" || status === "waiting")) {
-      // Main alone, working, is not a board: the row shows only when there is something beside it.
-      if (out.length) out.unshift({ conversation: "main", label: "Main", title: main.route?.task.title ?? null, message: main.message, status, step: latestStep(main), at: main.at, running: status === "working", waitingForApproval: status === "waiting", closable: false, tone: "main" });
-    }
+  // Main alone, working, is not a board: the row shows only when there is something beside it.
+  if (!out.length) return out;
+  const asked = model.conversations.main ?? [];
+  // A question main handed whole to a lane is that lane's work: main's chip shows the newest one main answers itself.
+  const main = asked.findLast((e) => e.state === "working" || e.state === "sending" || e.state === "waiting") ?? asked.findLast((e) => !handedAway(e));
+  const status = main ? (main.state === "working" || main.state === "sending" ? "working" : main.state === "waiting" ? "waiting" : stateOf(main)) : null;
+  if (main && status) {
+    out.unshift({ conversation: "main", label: "Main", title: main.route?.task.title ?? null, message: main.message, status, step: latestStep(main), at: main.at, running: status === "working", waitingForApproval: status === "waiting", closable: false, tone: "main" });
+  } else if (!main && asked.length) {
+    // Everything asked in main went to lanes: the chip still leads back to it, named Main.
+    out.unshift({ conversation: "main", label: "Main", title: null, message: "", status: "done", step: null, at: asked.at(-1)!.at, running: false, waitingForApproval: false, closable: false, tone: "main" });
   }
   return out;
 }
