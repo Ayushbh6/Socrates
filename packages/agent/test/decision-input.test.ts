@@ -100,8 +100,9 @@ it("overflow runs bounded main-agent assessment, can save NOTHING, preserves the
   const r = model.requests.at(-1)!;
   expect(r.trace?.role).toBe("work");
   expect(requestTokens(r.system,r.messages,r.tools)).toBeLessThan(60_000);
-  expect(r.tools?.map(t=>t.name)).toEqual(["work_memory","context_retrieve"]);
+  expect(r.tools?.map(t=>t.name)).toEqual(["work_memory","user_memory","context_retrieve"]);
   expect(w.store.listEvents({type:"work_memory_written"})).toHaveLength(0);
+  expect(w.store.listMemories()).toEqual([]);
   expect(w.store.listEvents({type:"work_memory_step"}).at(-1)!.payload).toMatchObject({outcome:"nothing",writes:0,decision:{fallback:expect.stringContaining("exceeds")}});
   expect(readFileSync(path.join(w.root,"once.txt"),"utf8")).toBe("once");
 }, 30000);

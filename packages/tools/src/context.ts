@@ -1,3 +1,4 @@
+import type { MemorySave } from "@socrates/contracts";
 import type { SemanticSearch } from "@socrates/retrieval";
 import type { LedgerStore } from "@socrates/store";
 import { type AccessGrant, type AccessPolicy, within } from "./access";
@@ -111,6 +112,8 @@ export interface WorkMemoryScope {
   taskId: string | null;
   /** Write a level's index or one topic, whole, or remove a topic (null): recorded in the ledger, then in Socrates' data folder. */
   write?: (level: "task" | "goal", target: "index" | "topic", name: string | null, text: string | null) => void;
+  /** Save one entry of user memory, from the step after the turn that learns about the user; throws when it is refused. */
+  remember?: (save: MemorySave) => { handle: string; created: boolean };
 }
 
 /** Everything a tool handler may use for one call. */

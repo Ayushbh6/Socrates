@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_MEMORY_SAVES, MemorySave } from "./agent";
 
 /**
  * Inputs of the ten permanent working-agent tools (agent-harness.md, "The
@@ -188,6 +189,17 @@ export const WorkMemoryInput = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("remove_topic"), level: WorkMemoryLevel, topic: z.string().min(1).max(64) }),
 ]);
 export type WorkMemoryInput = z.infer<typeof WorkMemoryInput>;
+
+/**
+ * The tool that saves what a finished turn showed about the user
+ * (agent-harness.md, "Memory", "Learning after the turn"). It is offered only
+ * in the step after the turn, when the decider reads the turn as showing
+ * something lasting about the user.
+ */
+export const UserMemoryInput = z.strictObject({
+  save: z.array(MemorySave).min(1).max(MAX_MEMORY_SAVES).describe("One sentence each; scope user: true in every project; goal: a rule for this project only."),
+});
+export type UserMemoryInput = z.infer<typeof UserMemoryInput>;
 
 export const CapabilitySearchInput = z.strictObject({
   query: z.string().min(1).max(500),

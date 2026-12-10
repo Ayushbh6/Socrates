@@ -885,8 +885,10 @@ button.row-line:hover .row-chevron, button.row-line:focus-visible .row-chevron, 
 .memory-undo { flex: none; padding: 0.1rem 0.45rem; border: 0; border-radius: 999px; background: transparent; color: var(--accent-strong); font-size: 0.78rem; }
 .memory-undo:hover { background: var(--tint); }
 .memory-switch { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; color: var(--text); font-size: 0.85rem; }
+.memory-level { margin: 1.3rem 0 0.2rem; padding-top: 0.8rem; border-top: 1px solid rgb(var(--ink-deep) / 0.08); color: var(--text); font-size: 0.82rem; font-weight: 600; letter-spacing: 0.02em; }
 .memory-group { margin: 0.8rem 0 0.4rem; }
 .memory-group-title { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.memory-group-title .memory-meta { margin-left: 0.4rem; font-weight: 400; }
 .memory-list { margin: 0; padding: 0; list-style: none; }
 .memory-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 0.5rem; padding: 0.4rem 0; }
 .memory-list li .field-row { grid-column: 1 / -1; margin: 0; }
@@ -897,7 +899,8 @@ button.row-line:hover .row-chevron, button.row-line:focus-visible .row-chevron, 
 .memory-actions .quiet-button { padding: 0.25rem 0.5rem; }
 .field-row.memory-add select { flex: none; width: 11.5rem; }
 .field-row.memory-add input { flex: 1; }
-.work-memory { margin-top: 1.2rem; }
+.work-memory { margin-top: 0.4rem; }
+.work-memory .memory-list { margin-left: 0.2rem; }
 .work-memory details > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; cursor: pointer; padding: 0.35rem 0; font-size: 0.88rem; }
 .work-memory details > summary > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .work-memory details > summary { list-style: none; }

@@ -1027,6 +1027,27 @@ export class LedgerStore {
     });
   }
 
+  /**
+   * Entries the user removed themselves (Undo under an answer, or Forget in
+   * Settings), newest removal first: those that apply everywhere and those of
+   * `goalId`. The agent is shown them so it does not save them again from the
+   * same conversation.
+   */
+  memoriesRemovedByUser(goalId: string | null, limit = 10): Memory[] {
+    const removed: Memory[] = [];
+    for (const e of this.listEvents({ type: "memory_forgotten" }).reverse()) {
+      const p = e.payload as EventPayloads["memory_forgotten"];
+      if (p.by !== "user") continue;
+      const memory = this.getMemory(p.memory_id);
+      if (!memory?.forgottenAt || (memory.goalId && memory.goalId !== goalId)) continue;
+      // Said again since, and kept: no longer removed.
+      if (this.all("SELECT 1 FROM memories WHERE forgotten_at IS NULL AND lower(text) = lower(?)", memory.text).length) continue;
+      if (!removed.some((m) => m.text.toLowerCase() === memory.text.toLowerCase())) removed.push(memory);
+      if (removed.length >= limit) break;
+    }
+    return removed;
+  }
+
   /** Leave an entry out of everything Socrates uses. Forgetting a forgotten one changes nothing. */
   forgetMemory(id: string, by: MemoryAuthor, refs: EventRefs = {}): Memory {
     return this.transaction(() => {

@@ -10,7 +10,7 @@ import { ModelOutput, TraceInputs, RoutingResult } from "./TraceDocument";
 import { Prose } from "./Prose";
 
 /** How a turn's work-memory step went, in words. */
-const WORK_STEP: Record<string, string> = { pending: "queued", written: "notes written", nothing: "nothing to record", not_worth: "not worth recording", skipped: "skipped", failed: "failed" };
+const WORK_STEP: Record<string, string> = { pending: "queued", written: "written", nothing: "nothing to record", not_worth: "not worth recording", skipped: "skipped", failed: "failed" };
 
 /** The traces: every message with calls, and for the one open, everything that happened for it in order. */
 export function InspectTraces({ question, range, ms, onCall }: { question: string | null; range: Range; ms: number; onCall: (id: string) => void }) {
@@ -202,7 +202,7 @@ function CallCard({ item, open, widest, growth, onCall }: { item: TraceCall; ope
         {item.decisionInput && <p>Memory decision input: ~{item.decisionInput.estimatedTokens.toLocaleString()} / {item.decisionInput.budget.toLocaleString()} tokens (60% ceiling) · {item.decisionInput.images} images supplied. Estimate includes questions and image allowance; provider usage is shown above.</p>}
         {item.workMemory?.filter(s => s.decision).map((s, i) => <p key={`decision-${i}`}>Finished-turn assessment: ~{s.decision!.estimatedTokens.toLocaleString()} / {s.decision!.budget.toLocaleString()} tokens · {s.decision!.images} images · {s.decision!.omittedCalls} tool summaries omitted. {s.decision!.fallback ? `Main-agent fallback: ${s.decision!.fallback}. This does not automatically save a memory.` : "Classifier input fits its allowance."}</p>)}
         {item.notes?.map((n, i) => <p key={i}>{n.field === "continuation_note" ? "Continuation note" : "Goal note"} {n.field === "goal_note" && n.outcome === "saved" && n.length === 0 ? "unchanged" : n.outcome}. {n.length ?? "Unknown"} characters; {n.attempts} repair attempts. {n.reason}</p>)}
-        {item.workMemory?.length ? <p>Work-memory step: {item.workMemory.map((s) => WORK_STEP[s.outcome] ?? s.outcome).join(" → ")}{item.workMemory.at(-1)!.writes ? ` (${item.workMemory.at(-1)!.writes} ${item.workMemory.at(-1)!.writes === 1 ? "write" : "writes"})` : ""}{item.workMemory.at(-1)!.detail ? `. ${item.workMemory.at(-1)!.detail}` : ""}</p> : null}
+        {item.workMemory?.length ? <p>Work-memory step: {item.workMemory.map((s) => WORK_STEP[s.outcome] ?? s.outcome).join(" → ")}{item.workMemory.at(-1)!.writes ? ` (${item.workMemory.at(-1)!.writes} ${item.workMemory.at(-1)!.writes === 1 ? "write" : "writes"})` : ""}{item.workMemory.at(-1)!.remembered ? ` (${item.workMemory.at(-1)!.remembered} remembered about the user)` : ""}{item.workMemory.at(-1)!.readings ? `. Decider: work ${item.workMemory.at(-1)!.readings!.work.toFixed(2)}, about the user ${item.workMemory.at(-1)!.readings!.user.toFixed(2)}` : ""}{item.workMemory.at(-1)!.detail ? `. ${item.workMemory.at(-1)!.detail}` : ""}</p> : null}
       </Fold> : null}
       <TraceInputs id={c.id} context={item.context} rebuilt={item.rebuilt} open={open} />
       {item.entered.length > 0 && (

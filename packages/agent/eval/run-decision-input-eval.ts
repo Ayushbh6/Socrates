@@ -62,7 +62,7 @@ async function main() {
   assert(decisionTokens(largeRequest)>100000 && decisionTokens(largeRequest)<=DECIDER_INPUT_TOKENS);
   const largeGate = new MemoryGate({decider});
   const largeResult = await largeGate.readWork({...largeRequest,trace:{role:"decision"}});
-  assert(largeResult!==null && largeResult>=.5,"Large complete finished turn must classify within the background allowance");
+  assert(largeResult!==null && largeResult.work>=.5,"Large complete finished turn must classify within the background allowance");
 
   }
 
