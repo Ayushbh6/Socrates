@@ -239,7 +239,7 @@ export interface MemoryView {
   text: string;
   by: MemoryAuthor;
   /** Null: it applies everywhere. */
-  goal: { number: number; title: string } | null;
+  goal: { number: number; title: string; /** Its memory folder, under memory/ in the data folder. */ folder: string } | null;
   /** Where it was said, or null for one added on the page. */
   source: (Place & { at: string }) | null;
   createdAt: string;
@@ -267,7 +267,7 @@ export function memoriesView(store: LedgerStore): MemoryView[] {
       kind: m.kind,
       text: m.text,
       by: m.by,
-      goal: goal ? { number: goal.number, title: goal.title } : null,
+      goal: goal ? { number: goal.number, title: goal.title, folder: memoryFolder(goal) } : null,
       source: place ? { ...place, at: store.requireTurn(m.sourceTurnId!).createdAt } : null,
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,

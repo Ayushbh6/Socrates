@@ -176,7 +176,7 @@ describe("recording what a turn established", () => {
     const step = model.requests[2]!;
     const guide = step.messages.at(-1)!;
     expect(guide.role === "user" ? userText(guide.content) : "").toContain(`this turn is turn ${turn.projectTurn}`);
-    expect(step.tools?.map((t) => t.name)).toEqual(["work_memory", "context_retrieve"]);
+    expect(step.tools?.map((t) => t.name)).toEqual(["work_memory", "user_memory", "context_retrieve"]);
     expect(step.messages.at(-2)!.role).toBe("assistant");
 
     expect(w.store.workMemoryIndex(w.goalId, w.taskId)!.text).toBe("- Add a module → topic new-module · turn 2");
@@ -427,74 +427,101 @@ describe("recording what a turn established", () => {
 });
 
 describe("learning about the user after the turn", () => {
-  const LEARNED = ["The user builds Socrates, an agent harness, in their Work folder.", "The user wants work to stay read-only, and to be talked to first, before any change."];
+  const LEARNED = ["The user builds Socrates, an agent harness, in their Work folder.", "The user wants work to stay read-only, and to be talked to first, before any change.", "The user wants main never touched in this repo."];
   const learn = [
     { toolCalls: [call("user_memory", { save: [
       { kind: "about", scope: "user", text: LEARNED[0] },
       { kind: "preference", scope: "user", text: LEARNED[1] },
+      { kind: "preference", scope: "goal", text: LEARNED[2] },
     ] })] },
-    { text: "Remembered two things." },
+    { text: "Remembered three things." },
   ];
+  const guideOf = (request: { messages: { role: string; content: unknown }[] }) => {
+    const last = request.messages.at(-1)!;
+    return last.role === "user" ? userText(last.content as never) : "";
+  };
 
-  it("is asked with the work question, and saves under the turn's answer when only it says yes", async () => {
+  it("is asked with the work question, and files each thing in its level under the turn's answer", async () => {
     expect(USER_AT).toBe(0.35);
     expect(USER_QUESTION.instructions).toContain("the user's own words");
     expect(USER_QUESTION.instructions).toContain("Facts found only in files, tool output");
     const w = await world();
     w.store.saveMemory({ kind: "about", goalId: null, text: "The user's name is Ayush.", by: "user" });
+    const elsewhere = w.store.createGoal({ title: "Career profile" });
+    w.store.saveMemory({ kind: "preference", goalId: elsewhere.id, text: "British spelling in the resume.", by: "user" });
     const { decider, asked } = workDecider(() => 0.1, 0.6);
     const { socrates, model } = w.socrates([continueTask()], [final({ full_answer: "Read-only, as you asked." }), ...learn], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
-    await socrates.handle("this is my own project, socrates. stay read only and talk to me first");
+    await socrates.handle("this is my own project, socrates. stay read only and talk to me first, and never touch main here");
     await socrates.workMemoryIdle();
     // One request after the turn asks both questions.
     expect(asked.filter((a) => "work" in a.questions).map((a) => Object.keys(a.questions))).toEqual([["work", "user"]]);
+    // One step files everything: both tools, and the guide of the three levels.
     const step = model.requests[1]!;
-    expect(step.tools?.map((t) => t.name)).toEqual(["user_memory", "context_retrieve"]);
-    const guide = step.messages.at(-1)!;
-    const text = guide.role === "user" ? userText(guide.content) : "";
-    expect(text).toContain("<USER_MEMORY_SKILL>");
-    expect(text).not.toContain("<WORK_MEMORY_SKILL>");
-    expect(text).toMatch(/- m1 \(about\): "The user's name is Ayush\."/);
+    expect(step.tools?.map((t) => t.name)).toEqual(["work_memory", "user_memory", "context_retrieve"]);
+    const text = guideOf(step);
+    expect(text.indexOf("<MEMORY_LEVELS>")).toBeLessThan(text.indexOf("<WORK_MEMORY_SKILL>"));
+    expect(text.indexOf("<WORK_MEMORY_SKILL>")).toBeLessThan(text.indexOf("<USER_MEMORY_SKILL>"));
+    expect(text).toContain("would it still be true in another project?");
+    expect(text.match(/Your answer is saved\./g)).toHaveLength(1);
+    expect(text).toMatch(/- m1 \(about, everywhere\): "The user's name is Ayush\."/);
+    // Another project's rule is not listed here.
+    expect(text).not.toContain("British spelling");
     const turn = w.store.turnsForTask(w.taskId).at(-1)!;
     const saved = w.store.listEvents({ type: "memory_saved" }).filter((e) => e.turn_id === turn.id);
-    expect(saved.map((e) => (e.payload as EventPayloads["memory_saved"]).text)).toEqual([LEARNED[0], LEARNED[1]]);
-    expect(w.store.listMemories().filter((m) => m.by === "agent").map((m) => m.sourceTurnId)).toEqual([turn.id, turn.id]);
-    expect(w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "written", writes: 0, remembered: 2, readings: { work: 0.1, user: 0.6 } });
+    expect(saved.map((e) => (e.payload as EventPayloads["memory_saved"]).text)).toEqual(LEARNED);
+    const mine = w.store.listMemories().filter((m) => m.by === "agent");
+    expect(mine.map((m) => m.sourceTurnId)).toEqual([turn.id, turn.id, turn.id]);
+    // The rule belongs to this project; the rest applies everywhere.
+    expect(mine.map((m) => [m.text, m.goalId])).toEqual(expect.arrayContaining([[LEARNED[0], null], [LEARNED[1], null], [LEARNED[2], w.goalId]]));
+    expect(w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "written", writes: 0, remembered: 3, readings: { work: 0.1, user: 0.6 } });
   });
 
-  it("gives both guides and both tools when both say yes, and neither when both say no", async () => {
+  it("shows a project's rule in that project's requests and in no other's", async () => {
     const w = await world();
-    const { decider } = workDecider(() => 0.9, 0.9);
-    const { socrates, model } = w.socrates([continueTask()], [...work, { text: "Nothing to record or remember." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
-    await socrates.handle("Add the module a.");
-    await socrates.workMemoryIdle();
-    const step = model.requests.at(-1)!;
-    expect(step.tools?.map((t) => t.name)).toEqual(["work_memory", "user_memory", "context_retrieve"]);
-    const last = step.messages.at(-1)!;
-    const text = last.role === "user" ? userText(last.content) : "";
-    expect(text.indexOf("<WORK_MEMORY_SKILL>")).toBeLessThan(text.indexOf("<USER_MEMORY_SKILL>"));
-    expect(text.match(/Your answer is saved\./g)).toHaveLength(1);
-
-    const v = await world();
-    const quiet = workDecider(() => 0.1, 0.2);
-    const { socrates: s2, model: m2 } = v.socrates([continueTask()], work, { gate: () => new MemoryGate({ decider: quiet.decider }), memory: () => ({ save: true, use: true }) });
-    await s2.handle("Add the module a.");
-    await s2.workMemoryIdle();
-    expect(m2.requests).toHaveLength(work.length);
-    expect(v.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "not_worth", detail: "The decider said 0.10 for work notes and 0.20 about the user" });
+    const other = w.store.createGoal({ title: "Career profile" });
+    w.store.saveMemory({ kind: "preference", goalId: w.goalId, text: "Never touch main in this repo.", by: "user" });
+    w.store.saveMemory({ kind: "preference", goalId: other.id, text: "British spelling in the resume.", by: "user" });
+    w.store.saveMemory({ kind: "preference", goalId: null, text: "Uses uv, not pip.", by: "user" });
+    w.store.saveMemory({ kind: "about", goalId: null, text: "Builds Socrates.", by: "user" });
+    seed(w.store, other.id, null, [{ name: "resume", text: "Resume\n1. One page." }, { name: null, text: "- Resume rules → topic resume · turn 3" }]);
+    const { socrates, model } = w.socrates([continueTask()], [final()]);
+    await socrates.handle("Continue.");
+    const first = contextParts(model.requests[0]!)[0]!.text;
+    expect(first).toContain("Never touch main in this repo.");
+    expect(first).toMatch(/scope: this project only\nkind: preference\ntext:\n[^\n]*\n?[^\n]*Never touch main/);
+    expect(first).toMatch(/scope: user, every project\nkind: preference\ntext:\n[^\n]*\n?[^\n]*Uses uv, not pip/);
+    expect(first).toMatch(/scope: user, every project\nkind: about\ntext:\n[^\n]*\n?[^\n]*Builds Socrates/);
+    expect(first).not.toContain("British spelling");
+    expect(first).not.toContain("topic:goal/resume");
+    // The other project sees its own rule and notes, the shared levels, and nothing of this one.
+    expect(w.store.profileMemories(other.id).map((m) => m.text).sort()).toEqual(["British spelling in the resume.", "Builds Socrates.", "Uses uv, not pip."]);
+    expect(workMemoryBlock(w.store, scopeOf(w.store, other.id, null), null)).toContain("topic:goal/resume");
   });
 
-  it("refuses work_memory when only the user part runs, user_memory anywhere else, and keeps an entry once", async () => {
+  it("runs on either yes and on neither no", async () => {
+    for (const [workP, userP, ran] of [[0.9, 0.1, true], [0.1, 0.9, true], [0.1, 0.2, false]] as const) {
+      const w = await world();
+      const { decider } = workDecider(() => workP, userP);
+      const { socrates, model } = w.socrates([continueTask()], [...work, { text: "Nothing to record." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+      await socrates.handle("Add the module a.");
+      await socrates.workMemoryIdle();
+      expect(model.requests).toHaveLength(work.length + (ran ? 1 : 0));
+      const last = w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload;
+      if (ran) expect(last).toMatchObject({ outcome: "nothing" });
+      else expect(last).toMatchObject({ outcome: "not_worth", detail: "The decider said 0.10 for work notes and 0.20 about the user" });
+    }
+  });
+
+  it("is refused outside the step, keeps an entry once, and treats a project rule in General as everywhere", async () => {
     const w = await world();
     const { decider } = workDecider(() => 0.1, 0.9);
     const again = { kind: "about", scope: "user", text: "The user's name is Ayush." };
     w.store.saveMemory({ kind: "about", goalId: null, text: again.text, by: "user" });
-    const { socrates } = w.socrates([continueTask()], [final(), { toolCalls: [call("work_memory", { action: "read" }), call("user_memory", { save: [again] })] }, { text: "Nothing new." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+    const { socrates } = w.socrates([continueTask()], [final(), { toolCalls: [call("user_memory", { save: [again] })] }, { text: "Nothing new." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
     await socrates.handle("hi, it's Ayush");
     await socrates.workMemoryIdle();
-    const [refused, kept] = w.store.listEvents({ type: "tool_completed" }).slice(-2).map((e) => e.payload as EventPayloads["tool_completed"]);
-    expect(refused!.error?.code).toBe("unknown_tool");
-    expect(kept!.result).toMatchObject({ results: [{ handle: "m1", note: "Already remembered." }] });
+    const kept = w.store.listEvents({ type: "tool_completed" }).at(-1)!.payload as EventPayloads["tool_completed"];
+    expect(kept.result).toMatchObject({ results: [{ handle: "m1", note: "Already remembered." }] });
     expect(w.store.listMemories()).toHaveLength(1);
     expect(w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "nothing" });
 
@@ -502,12 +529,46 @@ describe("learning about the user after the turn", () => {
     await plain.handle("Remember x.");
     expect((w.store.listEvents({ type: "tool_completed" }).at(-1)!.payload as EventPayloads["tool_completed"]).error?.code).toBe("unknown_tool");
     expect(w.store.listMemories()).toHaveLength(1);
+
+    const g = await world();
+    const { decider: d2 } = workDecider(() => 0.1, 0.9);
+    const { socrates: chat, model } = g.socrates([general()], [final(), { toolCalls: [call("user_memory", { save: [{ kind: "preference", scope: "goal", text: "The user wants short answers." }] })] }, { text: "Saved." }], { gate: () => new MemoryGate({ decider: d2 }), memory: () => ({ save: true, use: true }) });
+    await chat.handle("keep answers short please");
+    await chat.workMemoryIdle();
+    expect(guideOf(model.requests.at(-2)!)).toContain("This is the General conversation, which is no project: use scope user.");
+    expect(g.store.listMemories().map((m) => [m.text, m.goalId])).toEqual([["The user wants short answers.", null]]);
+  });
+
+  it("is told what the user removed, in the turn's request and in the step, until they say it again", async () => {
+    const w = await world();
+    const other = w.store.createGoal({ title: "Career profile" });
+    const uv = w.store.saveMemory({ kind: "preference", goalId: null, text: "Uses uv, never pip.", by: "agent" }).memory;
+    const mine = w.store.saveMemory({ kind: "preference", goalId: w.goalId, text: "Tabs in this repo.", by: "agent" }).memory;
+    const theirs = w.store.saveMemory({ kind: "preference", goalId: other.id, text: "British spelling in the resume.", by: "agent" }).memory;
+    const byAgent = w.store.saveMemory({ kind: "knowledge", goalId: null, text: "Ships on Fridays.", by: "agent" }).memory;
+    for (const m of [uv, mine, theirs]) w.store.forgetMemory(m.id, "user");
+    w.store.forgetMemory(byAgent.id, "agent");
+    // Everywhere and this project, newest removal first; not another project's, nor what the agent forgot.
+    expect(w.store.memoriesRemovedByUser(w.goalId).map((m) => m.text)).toEqual(["Tabs in this repo.", "Uses uv, never pip."]);
+    expect(w.store.memoriesRemovedByUser(null).map((m) => m.text)).toEqual(["Uses uv, never pip."]);
+    const { decider } = workDecider(() => 0.1, 0.9);
+    const { socrates, model } = w.socrates([continueTask()], [final(), { text: "Nothing to remember." }], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+    await socrates.handle("How do I install requests?");
+    await socrates.workMemoryIdle();
+    const first = contextParts(model.requests[0]!)[0]!.text;
+    expect(first).toContain("## REMOVED_BY_USER");
+    expect(first).toContain('- "Uses uv, never pip."');
+    expect(first).not.toContain("British spelling");
+    expect(guideOf(model.requests.at(-1)!)).toContain('The user removed these; do not save them again, in any words:\n- "Tabs in this repo."\n- "Uses uv, never pip."');
+    // Said again and saved: it is no longer listed as removed.
+    w.store.saveMemory({ kind: "preference", goalId: null, text: "Uses uv, never pip.", by: "user" });
+    expect(w.store.memoriesRemovedByUser(w.goalId).map((m) => m.text)).toEqual(["Tabs in this repo."]);
   });
 
   it("lists what is remembered and what the user undid this turn", () => {
-    const guide = userMemorySkill([{ handle: "m2", kind: "preference", everywhere: false, text: "Short answers." }], [{ handle: "m3", text: "Lives in Vienna.", undone: true }]);
-    expect(guide).toContain('- m2 (preference, this goal): "Short answers."');
-    expect(guide).toContain('do not save them again:\n- "Lives in Vienna."');
+    const guide = userMemorySkill([{ handle: "m2", kind: "preference", everywhere: false, text: "Tabs here." }], [{ handle: "m3", text: "Lives in Vienna.", undone: true }]);
+    expect(guide).toContain('- m2 (preference, this project): "Tabs here."');
+    expect(guide).toContain('do not save them again, in any words:\n- "Lives in Vienna."');
     expect(guide).toContain("Your answer is saved.");
     expect(userMemorySkill([], [], false)).not.toContain("Your answer is saved.");
     expect(userMemorySkill([])).toContain("(nothing yet)");
@@ -544,7 +605,7 @@ describe("reading topics in a turn", () => {
 });
 
 describe("the files", () => {
-  it("follow the ledger: named from titles and renamed with them, with you.md, and replaced at startup", () => {
+  it("follow the ledger: named from titles and renamed with them, with a file for each level of the user's memory, and replaced at startup", () => {
     const store = LedgerStore.open({ path: ":memory:" });
     const dir = path.join(tempDir(), "memory");
     const files = new WorkMemoryFiles(dir);
@@ -563,10 +624,33 @@ describe("the files", () => {
     expect(existsSync(path.join(renamed, "tasks", `t${task.number}-routing-review`, "MEMORY.md"))).toBe(true);
 
     store.saveMemory({ kind: "preference", text: "Prefers short answers.", goalId: null, by: "user" }, {});
-    store.saveMemory({ kind: "knowledge", text: "Ships on Fridays.", goalId: goal.id, by: "user" }, {});
+    // One file per level: who the user is, how they work everywhere, and each project's rules in its own folder.
+    const rule = store.saveMemory({ kind: "preference", text: "Never touch main in this repo.", goalId: goal.id, by: "user" }, {}).memory;
+    store.saveMemory({ kind: "about", text: "Builds Socrates.", goalId: null, by: "user" }, {});
+    store.saveMemory({ kind: "knowledge", text: "Lives in Vienna.", goalId: null, by: "user" }, {});
+    expect(readFileSync(path.join(dir, "preferences.md"), "utf8")).toContain("# How you like to work\n\nUsed in every project.");
+    expect(readFileSync(path.join(dir, "preferences.md"), "utf8")).toMatch(/\n- m1 · Prefers short answers\.\n$/);
     const you = readFileSync(path.join(dir, "you.md"), "utf8");
-    expect(you).toContain("## Everywhere\n- m1 · preference · Prefers short answers.");
-    expect(you).toContain(`## Goal g${goal.number} · Socrates v2\n- m2 · knowledge · Ships on Fridays.`);
+    expect(you).toContain("- m3 · Builds Socrates.");
+    expect(you).toContain("## Facts and decisions\n- m4 · Lives in Vienna.");
+    expect(you).not.toContain("Never touch main");
+    expect(you).not.toContain("short answers");
+    expect(readFileSync(path.join(renamed, "RULES.md"), "utf8")).toContain("# Rules for Socrates v2");
+    expect(readFileSync(path.join(renamed, "RULES.md"), "utf8")).toContain("Used in this project only.");
+    expect(readFileSync(path.join(renamed, "RULES.md"), "utf8")).toMatch(/\n- m2 · Never touch main in this repo\.\n$/);
+    const decided = store.saveMemory({ kind: "knowledge", text: "The guard is called loop guard.", goalId: goal.id, by: "agent" }, {}).memory;
+    expect(readFileSync(path.join(renamed, "RULES.md"), "utf8")).toMatch(/Never touch main in this repo\.\n\n## Decisions and facts\nRecalled when a message bears on them\.\n- m\d+ · The guard is called loop guard\.\n$/);
+    store.forgetMemory(decided.id, "user");
+    // A project with rules and no notes has its folder too, renamed with it; a rule forgotten takes the file away.
+    const other = store.createGoal({ title: "Career profile" });
+    const only = store.saveMemory({ kind: "preference", text: "British spelling here.", goalId: other.id, by: "user" }, {}).memory;
+    expect(existsSync(path.join(dir, "goals", `g${other.number}-career-profile`, "RULES.md"))).toBe(true);
+    store.renameGoal(other.id, "Career");
+    expect(existsSync(path.join(dir, "goals", `g${other.number}-career-profile`))).toBe(false);
+    expect(readFileSync(path.join(dir, "goals", `g${other.number}-career`, "RULES.md"), "utf8")).toContain("# Rules for Career");
+    store.forgetMemory(only.id, "user");
+    expect(existsSync(path.join(dir, "goals", `g${other.number}-career`))).toBe(false);
+    expect(rule.goalId).toBe(goal.id);
     stop();
 
     // An edit by hand is replaced at the next start; a note the ledger no longer holds goes.

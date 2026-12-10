@@ -459,7 +459,7 @@ export interface MemoryView {
   text: string;
   by: "agent" | "user";
   /** Null: it applies everywhere. */
-  goal: { number: number; title: string } | null;
+  goal: { number: number; title: string; /** Its memory folder, under memory/ in the data folder. */ folder: string } | null;
   /** Where it was said, or null for one added on the page. */
   source: (Place & { at: string }) | null;
   createdAt: string;

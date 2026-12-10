@@ -22,7 +22,7 @@ import { type ContextBudgets, DEFAULT_BUDGETS } from "./budgets";
 import { createCompactor } from "./compaction";
 import { applyAnchors, type AnchorDecision, type AnchorChange } from "./anchors";
 import { type GateReading, type MemoryGate, RECALL_AT, USER_AT } from "./gates";
-import { WORK_AT, WORK_FOLLOW_UP_MAX_STEPS, type WorkScope, WorkMemoryFiles, WorkMemorySteps, workMemoryBlock, workMemoryScope, workMemorySkill, userMemorySkill, buildWorkDecision, workFallbackState } from "./work-memory";
+import { WORK_AT, WORK_FOLLOW_UP_MAX_STEPS, type WorkScope, WorkMemoryFiles, WorkMemorySteps, workMemoryBlock, workMemoryScope, memoryStepSkill, buildWorkDecision, workFallbackState } from "./work-memory";
 import { MEMORY_ON, type MemoryChange, type MemorySettings, applyMemory, memoryCandidates, memoryForRouting, memoryHint } from "./memory";
 export { MAX_GOAL_ANCHORS } from "./anchors";
 
@@ -1055,7 +1055,8 @@ export class Socrates {
    * established something worth recording for the project and whether it
    * showed something lasting about the user ("Memory", "Learning after the
    * turn"); on either yes, the agent continues the turn's conversation with
-   * that part's guide and tool (`work_memory`, `user_memory`) and context_retrieve. It runs
+   * the guide of the three levels and both tools (`work_memory`, `user_memory`),
+   * plus context_retrieve, and files each thing in one level. It runs
    * in the background, one at a time per goal, so the chat moves on. Its
    * course is recorded as `work_memory_step`: pending, then written, nothing
    * (the agent found nothing to record), not_worth, skipped or failed.
@@ -1096,21 +1097,19 @@ export class Socrates {
         if (signal.aborted) return end("skipped", controller.signal.aborted ? "Saving memories was turned off" : "Socrates stopped before the step ran");
         if (!(this.options.memory?.() ?? MEMORY_ON).save) return end("skipped", "Saving memories was turned off");
         if (!fallback && readings === null) return end("skipped", "The decider could not be asked");
-        // Which parts run: the project's notes, what the turn showed about the user, or both (a fallback assesses both).
-        const parts = { work: !readings || readings.work >= WORK_AT, user: !readings || readings.user >= USER_AT };
-        if (!parts.work && !parts.user) return end("not_worth", `The decider said ${readings!.work.toFixed(2)} for work notes and ${readings!.user.toFixed(2)} about the user`);
+        // Either question at its bar runs the step; a fallback (no reading) lets the agent assess.
+        if (readings && readings.work < WORK_AT && readings.user < USER_AT) return end("not_worth", `The decider said ${readings!.work.toFixed(2)} for work notes and ${readings!.user.toFixed(2)} about the user`);
         if (fallback && attachments.length && !this.options.model.vision) return end("skipped", "Image assessment fallback unavailable: the configured agent cannot see images; no memory inferred");
         // What the answer already saved as user memory is not recorded again (a decision is kept once).
         const saved = store.listEvents({ turnId: turn.id, type: "memory_saved" }).map((e) => {
           const p = e.payload as import("@socrates/contracts").EventPayloads["memory_saved"];
           return { handle: `m${p.number}`, text: p.text, undone: !!store.getMemory(p.memory_id)?.forgottenAt };
         });
-        const remembers = store.listMemories().map((m) => ({ handle: m.handle, kind: m.kind, everywhere: !m.goalId, text: m.text }));
-        const skill = { role: "user" as const, content: [
-          ...(parts.work ? [workMemorySkill(turn.projectTurn, scope.general, saved)] : []),
-          ...(parts.user ? [userMemorySkill(remembers, saved, !parts.work)] : []),
-        ].join("\n\n") };
-        const tools = this.runner.workMemoryDefinitions(parts);
+        // One step files everything: it has both tools whichever question said yes, so a
+        // project rule is never written as a note, nor a how-to as a rule. Only this project's entries are listed.
+        const remembers = store.listMemories().filter((m) => !m.goalId || m.goalId === goal.id).map((m) => ({ handle: m.handle, kind: m.kind, everywhere: !m.goalId, text: m.text }));
+        const skill = { role: "user" as const, content: memoryStepSkill({ turnNumber: turn.projectTurn, general: scope.general, remembered: remembers, savedThisTurn: saved, removed: store.memoriesRemovedByUser(goal.id).map((m) => m.text) }) };
+        const tools = this.runner.workMemoryDefinitions({ work: true, user: true });
         let messages = [...input.transcript, skill];
         // Always bound the writer too. Native reasoning/tool results in the working
         // transcript can be much larger than the compact decider packet.
@@ -1141,7 +1140,7 @@ export class Socrates {
           runner: this.runner,
           system: AGENT_SYSTEM_PROMPT,
           messages, tools, maxInputTokens: 60_000,
-          scope: { binding: { goalId: goal.id, taskId: turn.taskId!, chatId: turn.chatId, turnId: turn.id }, workspace: input.workspace, run: new RunState(), signal, workMemory: { goalId: scope.goalId, taskId: scope.taskId, ...(parts.work ? { write } : {}), ...(parts.user ? { remember } : {}) } },
+          scope: { binding: { goalId: goal.id, taskId: turn.taskId!, chatId: turn.chatId, turnId: turn.id }, workspace: input.workspace, run: new RunState(), signal, workMemory: { goalId: scope.goalId, taskId: scope.taskId, write, remember } },
           maxSteps: WORK_FOLLOW_UP_MAX_STEPS,
           ...(this.options.maxOutputTokens ? { maxOutputTokens: this.options.maxOutputTokens } : {}),
           trace: { userEventId: turn.userEventId, laneId: turn.laneId },

@@ -341,83 +341,146 @@ function Keys({ providers }: { providers: Provider[] }) {
   );
 }
 
-const MEMORY_GROUPS: { kind: MemoryKind; title: string }[] = [
-  { kind: "about", title: "About you" },
-  { kind: "preference", title: "How you like to work" },
-  { kind: "knowledge", title: "Facts and decisions" },
+/** The two levels of memory that apply in every project, in the order they are shown; each is also a file in the data folder. */
+const EVERYWHERE: { kind: MemoryKind; title: string; hint: string }[] = [
+  { kind: "about", title: "About you", hint: "Who you are. Used in every project · memory/you.md" },
+  { kind: "knowledge", title: "Facts and decisions", hint: "Recalled when a message bears on them · memory/you.md" },
+  { kind: "preference", title: "How you like to work", hint: "Used in every project · memory/preferences.md" },
 ];
 
 /**
- * What Socrates remembers about the user (architecture/web.md, "Memory"):
- * the two switches, every entry by kind with where it was said, and edit,
- * forget and add. Changes apply from the next message, without a restart.
+ * What Socrates remembers, in three levels (architecture/web.md, "Memory"):
+ * who the user is, how they like to work in every project, and each
+ * project's own memory (its rules, then its notes by task), used in that
+ * project only. The switches, and edit, forget and add. Changes apply from
+ * the next message, without a restart.
  */
 function MemorySection({ app }: { app: AppState }) {
   const [list, setList] = useState<MemoryView[] | null>(null);
+  const [goals, setGoals] = useState<WorkMemoryGoalView[] | null>(null);
   const [editing, setEditing] = useState<{ number: number; text: string } | null>(null);
-  const [draft, setDraft] = useState<{ text: string; kind: MemoryKind }>({ text: "", kind: "preference" });
+  const [draft, setDraft] = useState<{ text: string; where: string }>({ text: "", where: "preference" });
   const { busy, save, feedback } = useSave();
   const reload = async () => setList(await api.memories());
   useEffect(() => {
     api.memories().then(setList, () => setList([]));
+    api.workMemory().then(setGoals, () => setGoals([]));
   }, []);
   const switches = app.settings!.memory;
   const toggle = (key: "save" | "use" | "decider", on: boolean) => save(() => store.saveSettings({ memory: { [key]: on } }));
   const where = (m: MemoryView) => [
-    m.alwaysOn ? "Always on" : m.kind === "knowledge" ? "Recalled when relevant" : "Recalled when relevant: no room left to keep it always on",
+    m.alwaysOn ? (m.goal ? "Always on in this project" : "Always on") : m.kind === "knowledge" ? "Recalled when relevant" : "Recalled when relevant: no room left to keep it always on",
     m.uses ? `shown to Socrates ${m.uses === 1 ? "once" : m.uses === 2 ? "twice" : `${m.uses} times`}` : null,
-    m.goal ? `only in ${m.goal.title}` : null,
-    m.source ? `from ${m.source.goal.title} / ${m.source.task.title}, ${new Date(m.source.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "added by you",
+    m.source ? `from ${m.source.goal.title} / ${m.source.task.title}, ${new Date(m.source.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : m.by === "user" ? "added by you" : "from earlier conversations",
   ].filter(Boolean).join(" · ");
+  const entries = (items: MemoryView[]) => (
+    <ul className="memory-list">
+      {items.map((m) => (
+        <li key={m.number}>
+          {editing?.number === m.number ? (
+            <form className="field-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void save(async () => { await api.editMemory(m.number, { text: editing.text }); setEditing(null); await reload(); }); }}>
+              <input value={editing.text} maxLength={280} onChange={(e) => setEditing({ ...editing, text: e.target.value })} aria-label="Memory" autoFocus />
+              <button type="submit" className="quiet-button" disabled={busy || !editing.text.trim()}>Save</button>
+              <button type="button" className="quiet-button" onClick={() => setEditing(null)}>Cancel</button>
+            </form>
+          ) : (
+            <>
+              <span className="memory-text">{m.text}</span>
+              <span className="memory-meta">{where(m)}</span>
+              <span className="memory-actions">
+                <button type="button" className="quiet-button" onClick={() => setEditing({ number: m.number, text: m.text })}>Edit</button>
+                <button type="button" className="quiet-button" disabled={busy} onClick={() => void save(async () => { await api.forgetMemory(m.number); await reload(); })}>Forget</button>
+              </span>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  const everywhere = (list ?? []).filter((m) => !m.goal);
+  const rules = (list ?? []).filter((m) => m.goal);
+  const projects = app.goals.filter((g) => !g.general);
+  const removeNote = (goal: number, part: "goal" | number) => (name: string) => void save(async () => { await api.removeWorkTopic(goal, part, name); setGoals(await api.workMemory()); });
+  // Every project that holds a rule or a note, newest notes first, then those with rules only.
+  const shown = [
+    ...(goals ?? []).map((g) => ({ goal: g.goal, notes: g as WorkMemoryGoalView | null })),
+    ...[...new Map(rules.filter((m) => !(goals ?? []).some((g) => g.goal.number === m.goal!.number)).map((m) => [m.goal!.number, m.goal!])).values()].map((goal) => ({ goal: { ...goal, general: false }, notes: null })),
+  ];
+  const add = (e: FormEvent) => {
+    e.preventDefault();
+    const project = draft.where.startsWith("g") ? Number(draft.where.slice(1)) : null;
+    void save(async () => {
+      await api.addMemory({ text: draft.text, kind: project === null ? draft.where as MemoryKind : "preference", goal: project });
+      setDraft({ ...draft, text: "" });
+      await reload();
+    });
+  };
   return (
     <Section title="Memory">
-      <p className="settings-hint">What Socrates remembers about you, in every goal: who you are and how you like to work, saved when you say it. Undo one under its answer or change it here. Forgetting removes it from what Socrates uses; the conversation it came from stays in your history. After an answer, Socrates also keeps short notes on how your work is done, for one task or its whole goal; they are listed below, and the first switch below covers them.</p>
+      <p className="settings-hint">Socrates keeps three levels of memory. Who you are and how you like to work go with you into every project. Each project also has its own memory, its rules and its notes, which is used in that project only. Socrates saves when you say something outright, and after each answer when a small model reads the turn as worth keeping. Undo a new one under its answer, or change anything here. Forgetting removes it from what Socrates uses, and Socrates does not save it again unless you say it again; the conversation it came from stays in your history.</p>
       <label className="memory-switch"><input type="checkbox" checked={switches.save} disabled={busy} onChange={(e) => void toggle("save", e.target.checked)} /> Save new memories from my conversations</label>
       <label className="memory-switch"><input type="checkbox" checked={switches.use} disabled={busy} onChange={(e) => void toggle("use", e.target.checked)} /> Use memories when answering</label>
       <label className="memory-switch"><input type="checkbox" checked={switches.decider} disabled={busy} onChange={(e) => void toggle("decider", e.target.checked)} /> Ask a small model when to recall and save</label>
       <p className="settings-hint">{app.status!.decider === "no_key"
         ? "Needs an OpenRouter key; without one, Socrates recalls from keywords and meaning alone and saves when you ask."
         : "Uses Perplexity Decider V1.2 through OpenRouter, with TypeSafe Jev 1.14 as an automatic backup. Sends your message, recent conversation and attached images; after each answer, also the answer and any tool summaries. These checks help Socrates recall and save useful information. Each attempt and its cost appear in Inspect."}</p>
-      {list && !list.length && <p className="settings-hint">Nothing yet. Tell Socrates something about yourself, or add it below.</p>}
-      {MEMORY_GROUPS.map(({ kind, title }) => {
-        const entries = (list ?? []).filter((m) => m.kind === kind);
-        if (!entries.length) return null;
+      <p className="memory-level">Everywhere</p>
+      {list && !everywhere.length && <p className="settings-hint">Nothing yet. Tell Socrates something about yourself, or add it below.</p>}
+      {EVERYWHERE.map(({ kind, title, hint }) => {
+        const items = everywhere.filter((m) => m.kind === kind);
+        if (!items.length) return null;
         return (
           <div key={kind} className="memory-group">
-            <p className="memory-group-title">{title}</p>
-            <ul className="memory-list">
-              {entries.map((m) => (
-                <li key={m.number}>
-                  {editing?.number === m.number ? (
-                    <form className="field-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void save(async () => { await api.editMemory(m.number, { text: editing.text }); setEditing(null); await reload(); }); }}>
-                      <input value={editing.text} maxLength={280} onChange={(e) => setEditing({ ...editing, text: e.target.value })} aria-label="Memory" autoFocus />
-                      <button type="submit" className="quiet-button" disabled={busy || !editing.text.trim()}>Save</button>
-                      <button type="button" className="quiet-button" onClick={() => setEditing(null)}>Cancel</button>
-                    </form>
-                  ) : (
-                    <>
-                      <span className="memory-text">{m.text}</span>
-                      <span className="memory-meta">{where(m)}</span>
-                      <span className="memory-actions">
-                        <button type="button" className="quiet-button" onClick={() => setEditing({ number: m.number, text: m.text })}>Edit</button>
-                        <button type="button" className="quiet-button" disabled={busy} onClick={() => void save(async () => { await api.forgetMemory(m.number); await reload(); })}>Forget</button>
-                      </span>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <p className="memory-group-title">{title} <span className="memory-meta">{hint}</span></p>
+            {entries(items)}
           </div>
         );
       })}
-      <form className="field-row memory-add" onSubmit={(e: FormEvent) => { e.preventDefault(); void save(async () => { await api.addMemory({ text: draft.text, kind: draft.kind, goal: null }); setDraft({ ...draft, text: "" }); await reload(); }); }}>
-        <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as MemoryKind })} aria-label="Kind of memory">
-          {MEMORY_GROUPS.map((g) => <option key={g.kind} value={g.kind}>{g.title}</option>)}
+      <p className="memory-level">Projects</p>
+      <p className="settings-hint">{shown.length
+        ? "Each project's rules are always in view while Socrates works in it, and nowhere else. Its notes are lessons and decisions Socrates wrote after its answers, for the whole project or one task; it opens one when the subject comes up. Everything is also a plain file under memory/goals/ in Socrates' data folder: a copy Socrates rewrites, so editing a file does not change what it uses."
+        : "None yet. A rule you give for one project, and what Socrates learns while working in it, are kept here."}</p>
+      <div className="work-memory">
+        {shown.map(({ goal, notes: g }) => {
+          const own = rules.filter((m) => m.goal!.number === goal.number);
+          const always = own.filter((m) => m.kind !== "knowledge");
+          const facts = own.filter((m) => m.kind === "knowledge");
+          const count = (g?.own?.topics.length ?? 0) + (g?.tasks.reduce((n, t) => n + t.topics.length, 0) ?? 0);
+          return (
+            <details key={goal.number} className="work-memory-goal">
+              <summary><span>{goal.general ? "General" : goal.title}</span><span className="memory-meta">{[always.length ? (always.length === 1 ? "1 rule" : `${always.length} rules`) : null, facts.length ? (facts.length === 1 ? "1 fact" : `${facts.length} facts`) : null, count ? notes(count) : null, g ? day(g.updatedAt) : null].filter(Boolean).join(" · ")}</span></summary>
+              {always.length > 0 && (
+                <div className="work-memory-part">
+                  <p className="work-memory-title">Rules <span className="memory-meta">memory/{own[0]!.goal!.folder}/RULES.md</span></p>
+                  {entries(always)}
+                </div>
+              )}
+              {facts.length > 0 && (
+                <div className="work-memory-part">
+                  <p className="work-memory-title">Decisions and facts <span className="memory-meta">recalled when a message bears on them · same file</span></p>
+                  {entries(facts)}
+                </div>
+              )}
+              {g?.own && <WorkMemoryBlock title="Notes for the whole project" part={g.own} busy={busy} onRemove={removeNote(goal.number, "goal")} />}
+              {g?.tasks.map((t) => <WorkMemoryBlock key={t.task.number} title={t.task.title} part={t} busy={busy} onRemove={removeNote(goal.number, t.task.number)} />)}
+            </details>
+          );
+        })}
+      </div>
+      <form className="field-row memory-add" onSubmit={add}>
+        <select value={draft.where} onChange={(e) => setDraft({ ...draft, where: e.target.value })} aria-label="Where the memory applies">
+          <optgroup label="Everywhere">
+            {EVERYWHERE.map((g) => <option key={g.kind} value={g.kind}>{g.title}</option>)}
+          </optgroup>
+          {projects.length > 0 && (
+            <optgroup label="A rule for one project">
+              {projects.map((g) => <option key={g.number} value={`g${g.number}`}>{g.title}</option>)}
+            </optgroup>
+          )}
         </select>
-        <input value={draft.text} maxLength={280} placeholder="Add a memory, such as: Prefers short answers." onChange={(e) => setDraft({ ...draft, text: e.target.value })} aria-label="New memory" />
+        <input value={draft.text} maxLength={280} placeholder={draft.where.startsWith("g") ? "Add a rule, such as: Never touch main in this repo." : "Add a memory, such as: Prefers short answers."} onChange={(e) => setDraft({ ...draft, text: e.target.value })} aria-label="New memory" />
         <button type="submit" className="quiet-button" disabled={busy || !draft.text.trim()}>Add</button>
       </form>
-      <WorkMemoryList />
       <div className="settings-actions">{feedback}</div>
     </Section>
   );
@@ -425,41 +488,6 @@ function MemorySection({ app }: { app: AppState }) {
 
 const day = (at: string) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
-
-/**
- * Work memory, by goal and then by task (architecture/web.md, "Memory"):
- * what Socrates wrote in the background, each index with its topics, and
- * Remove for a topic (with its index line). The files in the data folder
- * are a copy it rewrites.
- */
-function WorkMemoryList() {
-  const [goals, setGoals] = useState<WorkMemoryGoalView[] | null>(null);
-  const { busy, save, feedback } = useSave();
-  useEffect(() => {
-    api.workMemory().then(setGoals, () => setGoals([]));
-  }, []);
-  const remove = (goal: number, part: "goal" | number) => (name: string) => void save(async () => { await api.removeWorkTopic(goal, part, name); setGoals(await api.workMemory()); });
-  if (!goals) return null;
-  return (
-    <div className="memory-group work-memory">
-      <p className="memory-group-title">Notes on your work, by goal and task</p>
-      <p className="settings-hint">{goals.length
-        ? "Lessons and decisions Socrates wrote after its answers. Remove one that is wrong and Socrates stops using it. Each is also a plain file under memory/ in Socrates' data folder: a copy Socrates rewrites, so editing a file does not change what it uses."
-        : "None yet. After an answer that settles a decision or teaches a lesson, Socrates writes it here in the background."}</p>
-      {goals.map((g) => {
-        const count = (g.own?.topics.length ?? 0) + g.tasks.reduce((n, t) => n + t.topics.length, 0);
-        return (
-          <details key={g.goal.number} className="work-memory-goal">
-            <summary><span>{g.goal.general ? "General" : g.goal.title}</span><span className="memory-meta">{notes(count)} · {day(g.updatedAt)}</span></summary>
-            {g.own && <WorkMemoryBlock title="Whole goal" part={g.own} busy={busy} onRemove={remove(g.goal.number, "goal")} />}
-            {g.tasks.map((t) => <WorkMemoryBlock key={t.task.number} title={t.task.title} part={t} busy={busy} onRemove={remove(g.goal.number, t.task.number)} />)}
-          </details>
-        );
-      })}
-      {feedback}
-    </div>
-  );
-}
 
 function WorkMemoryBlock({ title, part, busy, onRemove }: { title: string; part: WorkMemoryPart; busy: boolean; onRemove: (name: string) => void }) {
   return (

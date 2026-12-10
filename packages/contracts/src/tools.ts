@@ -197,7 +197,7 @@ export type WorkMemoryInput = z.infer<typeof WorkMemoryInput>;
  * something lasting about the user.
  */
 export const UserMemoryInput = z.strictObject({
-  save: z.array(MemorySave).min(1).max(MAX_MEMORY_SAVES).describe("One sentence each, about the user; scope user: everywhere, goal: this goal only."),
+  save: z.array(MemorySave).min(1).max(MAX_MEMORY_SAVES).describe("One sentence each; scope user: true in every project; goal: a rule for this project only."),
 });
 export type UserMemoryInput = z.infer<typeof UserMemoryInput>;
 

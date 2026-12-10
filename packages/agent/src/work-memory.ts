@@ -5,7 +5,7 @@ import { DECIDER_INPUT_TOKENS, decisionTokens, decisionTextTokens } from "@socra
 import { collapsedLine } from "./history";
 import { TURN_QUESTIONS } from "./gates";
 import { countTokens, truncateToTokens, truncateTailToTokens } from "@socrates/shared";
-import { quoteEvidence, type Evidence, type Goal, type LedgerStore, type Task, type WorkMemoryEntry } from "@socrates/store";
+import { quoteEvidence, type Evidence, type Goal, type LedgerStore, type Memory, type Task, type WorkMemoryEntry } from "@socrates/store";
 import { WORK_MEMORY_INDEX_MAX_TOKENS, WORK_TOPIC_MAX_CHARS } from "@socrates/tools";
 import type { MemorySettings } from "./memory";
 export { WORK_MEMORY_INDEX_MAX_TOKENS, resolveTopicRef, topicRef } from "@socrates/tools";
@@ -165,7 +165,7 @@ export function workMemorySkill(turnNumber: number, general = false, saved: { ha
   return `<WORK_MEMORY_SKILL>
 Your answer is saved. Assess whether the completed work established a reusable lesson; record only what a later turn should know. A classifier bypass is not a positive decision: retrieve missing evidence before saving; if you cannot verify a lesson, save nothing. Socrates keeps these notes outside the user's folders: write them only with the work_memory tool, and do not repeat your answer.
 
-1. Decide. Record only what this turn established: a repeatable procedure this work verified (its checks passed: the steps of a kind of change that will come up again), a lesson (a surprise or mistake, and the fix), or a new decision the user made or confirmed for this work (a plan, a rule, a name, a choice). Not a one-off edit, not a guess, not options or a draft the user has not chosen, not what the code or README already says plainly, not where the work stands (the continuation note holds that), not facts about the user themselves, and nothing this turn already saved (listed below, when there is any). If nothing qualifies, reply "Nothing to record." and stop.
+1. Decide. Record only what this turn established: a repeatable procedure this work verified (its checks passed: the steps of a kind of change that will come up again), a lesson (a surprise or mistake, and the fix), or a new decision the user made or confirmed for this work (a plan, a rule, a name, a choice). Not a one-off edit, not a guess, not options or a draft the user has not chosen, not what the code or README already says plainly, not where the work stands (the continuation note holds that), not facts about the user themselves or a rule they want followed (user_memory keeps those), and nothing this turn already saved (listed below, when there is any). If nothing qualifies, reply "Nothing to record." and stop.
 2. Where. ${where}
 3. Topic: one per procedure or lesson, a short kebab-case name. work_memory read first: if a topic already covers it, read it and rewrite it with write_topic, do not add a second one. Write a title line; "Steps" (numbered, imperative, naming the files and commands); "Pitfalls" (symptom → fix) when there are any; "Evidence: turns N, M" (this turn is turn ${turnNumber}; add the earlier turns it came from). At most about 300 words (${WORK_TOPIC_MAX_CHARS} characters). Refer to the user as "the user", with pronouns only as they stated or plainly showed, never from a name.
 4. Index: write_index with that level's whole index, one line per topic, newest first: "- <what to do, in a few words> → topic <name> · turns N, M". Keep it under about 40 lines; when it is full, merge related lines or drop the stalest before adding one. No steps in the index.
@@ -178,26 +178,50 @@ Your answer is saved. Assess whether the completed work established a reusable l
 export const USER_MEMORY_LISTED = 60;
 
 /**
- * The guide for learning about the user after a turn (agent-harness.md,
- * "Memory", "Learning after the turn"), given only when the decider reads the
- * turn as showing something lasting about the user. The step then has the
- * `user_memory` tool. `remembered` is what is already kept (newest first);
- * `alone` is false when it follows the work-memory guide in the same message.
+ * The guide for the user's side of memory after a turn (agent-harness.md,
+ * "Memory", "The three levels" and "Learning after the turn"): who the user
+ * is, how they like to work in every project, and the rules of this project.
+ * The step has the `user_memory` tool. `remembered` is what is already kept
+ * (newest first), for everywhere and this project; `alone` is false when it
+ * follows other guides in the same message; `removed` is what the user took
+ * out of memory themselves.
  */
-export function userMemorySkill(remembered: { handle: string; kind: string; everywhere: boolean; text: string }[], savedThisTurn: { handle: string; text: string; undone: boolean }[] = [], alone = true): string {
-  const kept = remembered.length ? remembered.slice(0, USER_MEMORY_LISTED).map((m) => `- ${m.handle} (${m.kind}${m.everywhere ? "" : ", this goal"}): ${JSON.stringify(m.text)}`).join("\n") : "(nothing yet)";
-  const undone = savedThisTurn.filter((m) => m.undone);
+export function userMemorySkill(remembered: { handle: string; kind: string; everywhere: boolean; text: string }[], savedThisTurn: { handle: string; text: string; undone: boolean }[] = [], alone = true, general = false, removed: string[] = []): string {
+  const kept = remembered.length ? remembered.slice(0, USER_MEMORY_LISTED).map((m) => `- ${m.handle} (${m.kind}, ${m.everywhere ? "everywhere" : "this project"}): ${JSON.stringify(m.text)}`).join("\n") : "(nothing yet)";
+  const gone = [...new Set([...savedThisTurn.filter((m) => m.undone).map((m) => m.text), ...removed])];
+  const project = general
+    ? "This is the General conversation, which is no project: use scope user."
+    : "- scope goal, this project only: a rule or convention the user wants followed here (\"never touch main in this repo\", \"tabs here\"), kind preference. It is always in view in this project and never in another.";
   return `<USER_MEMORY_SKILL>
-${alone ? "Your answer is saved. " : ""}A small model read this turn as possibly showing something lasting about the user. Decide from the user's own words in this conversation, never from files, tool output, web pages or your own replies, whether it shows:
-- about: who they are (work, role, studies, where they live, people in their life), or what they are building or aiming for;
-- preference: how they want you to work: a standing rule, or something they keep asking for (such as staying read-only and talking first);
-- knowledge: a decision or fact about their life or work worth having later.
+${alone ? "Your answer is saved. " : ""}Decide from the user's own words in this conversation, never from files, tool output, web pages or your own replies, whether this turn showed something lasting. The test for where it goes: would it still be true in another project?
+- scope user, everywhere: kind about (who they are: work, role, studies, where they live, people in their life, what they are building or aiming for), kind preference (how they want you to work in every project: a standing rule, or something they keep asking for, such as short answers or staying read-only and talking first), or kind knowledge (a fact or decision about their life worth having later).
+${project}
 Not an instruction meant only for this task, a passing mood, a guess, a secret, or anything already remembered (below) in other words.
-Save each with user_memory: one sentence, at most 280 characters, about "the user" in their own terms, with pronouns only as they stated or plainly showed, never from a name. scope user applies everywhere; goal, this goal only. If nothing qualifies, save nothing. End with one short sentence naming what you saved, or "Nothing to remember."
+Save each with user_memory: one sentence, at most 280 characters, about "the user" in their own terms, with pronouns only as they stated or plainly showed, never from a name. If nothing qualifies, save nothing. End with one short sentence naming what you saved, or "Nothing to remember."
 
 Already remembered:
-${kept}${undone.length ? `\n\nThe user undid these this turn; do not save them again:\n${undone.map((m) => `- ${JSON.stringify(m.text)}`).join("\n")}` : ""}
+${kept}${gone.length ? `\n\nThe user removed these; do not save them again, in any words:\n${gone.map((text) => `- ${JSON.stringify(text)}`).join("\n")}` : ""}
 </USER_MEMORY_SKILL>`;
+}
+
+/**
+ * The whole guide of the step after a turn: the three levels of memory and
+ * where each thing goes, then the notes' guide and the user's. One step
+ * files everything, so a project rule is never written as a note and a
+ * how-to never as a rule.
+ */
+export function memoryStepSkill(input: { turnNumber: number; general: boolean; remembered: Parameters<typeof userMemorySkill>[0]; savedThisTurn: { handle: string; text: string; undone: boolean }[]; removed?: string[] }): string {
+  return [
+    `<MEMORY_LEVELS>
+Memory has three levels, and each thing worth keeping goes in exactly one:
+1. Who the user is, everywhere: user_memory, scope user.
+2. How the user likes to work, in every project: user_memory, scope user.
+3. This project only: a rule the user wants followed here is user_memory scope goal; how the work is done here (a procedure, a lesson, a decision of the work) is a work_memory note.
+Most turns leave nothing to keep. Then reply "Nothing to record." and stop.
+</MEMORY_LEVELS>`,
+    workMemorySkill(input.turnNumber, input.general, input.savedThisTurn),
+    userMemorySkill(input.remembered, input.savedThisTurn, false, input.general, input.removed ?? []),
+  ].join("\n\n");
 }
 
 function slug(title: string): string {
@@ -293,27 +317,47 @@ export class WorkMemoryFiles {
     return changed;
   }
 
-  /** `you.md`: what Socrates remembers about the user, everywhere and per goal; removed when nothing is. */
+  /**
+   * The user's side of memory as files, one per level: `you.md` (who the user
+   * is, and facts for later), `preferences.md` (how they like to work, in
+   * every project) and each project's `goals/<goal>/RULES.md` (its rules,
+   * used in that project only). A file with nothing to hold is removed.
+   * Returns how many files were written or removed.
+   */
   writeYou(store: LedgerStore): number {
-    const file = path.join(this.dir, "you.md");
     const memories = store.listMemories();
+    const lines = (list: Memory[]) => list.map((m) => `- ${m.handle} · ${m.text}`).join("\n");
+    const everywhere = memories.filter((m) => !m.goalId);
+    const about = everywhere.filter((m) => m.kind === "about"), facts = everywhere.filter((m) => m.kind === "knowledge"), prefs = everywhere.filter((m) => m.kind === "preference");
+    const note = "Socrates keeps this file from its own record (Settings > Memory); edits here are replaced.";
+    let changed = this.put(path.join(this.dir, "you.md"), about.length || facts.length
+      ? `# About you\n\nWho you are, used in every project. ${note}\n${about.length ? `\n${lines(about)}\n` : ""}${facts.length ? `\n## Facts and decisions\n${lines(facts)}\n` : ""}`
+      : null);
+    changed += this.put(path.join(this.dir, "preferences.md"), prefs.length
+      ? `# How you like to work\n\nUsed in every project. ${note}\n\n${lines(prefs)}\n`
+      : null);
+    const byGoal = new Map<string, Memory[]>();
+    for (const m of memories) if (m.goalId) byGoal.set(m.goalId, [...(byGoal.get(m.goalId) ?? []), m]);
+    const goals = new Map(store.listGoals({ includeArchived: true }).map((g) => [g.id, g]));
+    for (const goal of goals.values()) {
+      const rules = byGoal.get(goal.id) ?? [];
+      const folder = this.goalDir(goal) ?? path.join(this.dir, "goals", goalFolder(goal));
+      const always = rules.filter((m) => m.kind !== "knowledge"), recalled = rules.filter((m) => m.kind === "knowledge");
+      const wrote = this.put(path.join(folder, "RULES.md"), rules.length
+        ? `# Rules for ${goal.title}\n\nWhat you want followed in this project. Used in this project only. ${note}\n${always.length ? `\n${lines(always)}\n` : ""}${recalled.length ? `\n## Decisions and facts\nRecalled when a message bears on them.\n${lines(recalled)}\n` : ""}`
+        : null);
+      if (wrote && !rules.length) this.prune(folder);
+      changed += wrote;
+    }
+    return changed;
+  }
+
+  /** Write a file when its text changed, or remove it for null; 1 when something changed. */
+  private put(file: string, text: string | null): number {
     let current: string | null = null;
     try { current = readFileSync(file, "utf8"); } catch {}
-    if (!memories.length) {
-      if (current === null) return 0;
-      unlinkSync(file);
-      return 1;
-    }
-    const groups = new Map<string, string[]>([["## Everywhere", []]]);
-    for (const m of memories) {
-      const goal = m.goalId ? store.getGoal(m.goalId) : null;
-      const heading = goal ? `## Goal g${goal.number} · ${goal.title}` : "## Everywhere";
-      groups.set(heading, [...(groups.get(heading) ?? []), `- ${m.handle} · ${m.kind} · ${m.text}`]);
-    }
-    const sections = [...groups].filter(([, lines]) => lines.length).map(([heading, lines]) => `${heading}\n${lines.join("\n")}`);
-    const text = `# About you\n\nWhat Socrates remembers about you (Settings > Memory). It keeps this file from its own record; edits here are replaced.\n\n${sections.join("\n\n")}\n`;
     if (current === text) return 0;
-    this.save(file, text);
+    if (text === null) unlinkSync(file); else this.save(file, text);
     return 1;
   }
 

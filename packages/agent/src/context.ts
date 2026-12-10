@@ -63,6 +63,12 @@ export interface ContextInput {
  * chat history, turn-volatile blocks, and the current user message last.
  * Each piece is its own part so cache breakpoints fall on block boundaries.
  */
+/** What the user removed from memory, so an answer does not save it again from the same conversation (agent-harness.md, "Memory"). */
+function removedMemories(store: LedgerStore, goalId: string, memory: { save: boolean; use: boolean }): string {
+  const removed = memory.save ? store.memoriesRemovedByUser(goalId) : [];
+  return removed.length ? `\n\n## REMOVED_BY_USER\nThe user removed these memories. Never save them again, in any words, unless the current message asks you to.\n${removed.map((m) => `- ${JSON.stringify(m.text)}`).join("\n")}` : "";
+}
+
 export function assembleContext(input: ContextInput): TextPart[] {
   const { store, turn } = input;
   const goal = store.requireGoal(turn.goalId!);
@@ -71,7 +77,7 @@ export function assembleContext(input: ContextInput): TextPart[] {
   const note = store.goalNoteState(goal.id);
   const stable = [
     contextSection("USER_CONTEXT", quoteEvidence(input.user ? `The user's name is ${input.user}.` : "none")),
-    input.memory ? contextSection("SAVED_USER_MEMORY", (input.memory.use ? store.profileMemories(goal.id).map(m => `## MEMORY\nmemory_ref: ${m.handle}\nscope: ${m.goalId ? `goal ${m.goalId}` : "user"}\ntext:\n${quoteEvidence(m.text)}\nsource_refs: ${m.sourceTurnId ?? "unknown"}`).join("\n\n") : "none") + (input.memory.save ? "" : "\nSaving memories is disabled; leave memory.save out.")) : null,
+    input.memory ? contextSection("SAVED_USER_MEMORY", (input.memory.use ? store.profileMemories(goal.id).map(m => `## MEMORY\nmemory_ref: ${m.handle}\nscope: ${m.goalId ? "this project only" : "user, every project"}\nkind: ${m.kind}\ntext:\n${quoteEvidence(m.text)}\nsource_refs: ${m.sourceTurnId ?? "unknown"}`).join("\n\n") : "none") + removedMemories(store, goal.id, input.memory) + (input.memory.save ? "" : "\nSaving memories is disabled; leave memory.save out.")) : null,
     input.workMemory ?? null,
     contextSection("GOAL", `goal_ref: g${goal.number}\ntitle: ${JSON.stringify(goal.title)}\nobjective: ${JSON.stringify(goal.objective)}\nworkspace_ref: ${goal.workspaceId ?? "none"}\n\n## GOAL_NOTE\ntext:\n${quoteEvidence(goal.note ?? "none")}\nsource_turn_ref: ${note.sourceTurn ?? "unknown"}\nfreshness: ${note.freshness}\nfreshness_reason: ${JSON.stringify(note.reason ?? "none")}`),
     input.shelf ?? null, activeCapabilities(input.capabilities),

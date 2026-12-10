@@ -11,7 +11,7 @@ import { type ToolHandler, json } from "../handler";
  */
 export const userMemoryTool: ToolHandler<UserMemoryInput> = {
   name: "user_memory",
-  description: "Save what this turn showed about the user, from their own words: kind about (who they are, what they build or aim for), preference (how they want you to work) or knowledge (a decision or fact for later); scope user (everywhere) or goal (this goal only). One sentence each, at most 280 characters.",
+  description: "Save what this turn showed, from the user's own words. scope user, everywhere: kind about (who they are, what they build or aim for), preference (how they want you to work in every project) or knowledge (a fact or decision for later). scope goal, this project only: a rule the user wants followed here. One sentence each, at most 280 characters.",
   schema: UserMemoryInput,
   concurrency: "serial",
   mutating: false,
