@@ -63,4 +63,38 @@ describe("the board", () => {
     expect(line(soon[1]!, now)).toBe("Done 1m ago");
     expect(strands(m, Date.parse(at) + STRAND_RECENT_MS + 1)).toEqual([]);
   });
+  it("names main after the task main works on, not one it handed to a lane", () => {
+    const m = run(emptyModel(),
+      state([{ id: "lane_1", number: 1, running: false, waitingForApproval: false }], false),
+      act("main", { kind: "message", text: "Create the agent branch and start testing" }),
+      act("main", { kind: "routed", turnId: "t1", projectTurn: 1, ...route("Create agent branch and start testing"), lane: null }),
+      act("main", { kind: "message", text: "Start another lane and review the sammy work" }),
+      act("main", { kind: "routed", turnId: "t2", projectTurn: 2, goal: { number: 5, title: "ITG project work" }, task: { number: 1, title: "Review ITG sammy work so far" }, lane: null }),
+      act("lane_1", { kind: "lane", laneId: "lane_1", number: 1, state: "opened" }),
+      act("main", { kind: "handed_off", turnId: "t2", lane: 1, laneId: "lane_1", goal: { number: 5, title: "ITG project work" }, task: { number: 1, title: "Review ITG sammy work so far" }, reason: "parallel" }),
+      act("lane_1", { kind: "answer", turnId: "t2", text: "In good order." }),
+      act("lane_1", { kind: "finished", turnId: "t2", status: "completed", reason: null }),
+      act("main", { kind: "answer", turnId: "t1", text: "Branch made, tests run." }),
+      act("main", { kind: "finished", turnId: "t1", status: "completed", reason: null }),
+    );
+    const list = strands(m, now);
+    expect(list.map((s) => [s.conversation, s.title, s.status])).toEqual([
+      ["main", "Create agent branch and start testing", "done"],
+      ["lane_1", "Review ITG sammy work so far", "done"],
+    ]);
+  });
+
+  it("still leads back to main when everything asked there went to lanes", () => {
+    const m = run(emptyModel(),
+      state([{ id: "lane_1", number: 1, running: true, waitingForApproval: false }], false),
+      act("main", { kind: "message", text: "Review the sammy work" }),
+      act("main", { kind: "routed", turnId: "t2", projectTurn: 2, ...route("Review sammy"), lane: null }),
+      act("lane_1", { kind: "lane", laneId: "lane_1", number: 1, state: "opened" }),
+      act("main", { kind: "handed_off", turnId: "t2", lane: 1, laneId: "lane_1", ...route("Review sammy"), reason: "parallel" }),
+    );
+    expect(strands(m, now).map((s) => [s.conversation, s.title, s.message, s.status])).toEqual([
+      ["main", null, "", "done"],
+      ["lane_1", "Review sammy", "Review the sammy work", "working"],
+    ]);
+  });
 });
