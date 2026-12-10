@@ -1,9 +1,9 @@
-import { BookmarkCheck, BookmarkX, ChevronRight, RotateCw } from "lucide-react";
+import { BookmarkCheck, BookmarkX, ChevronRight, NotebookPen, RotateCw } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { motion } from "motion/react";
 import { useState } from "react";
-import type { Exchange, Limit, MemoryNote } from "../lib/model";
+import type { Exchange, Limit, MemoryNote, ProjectNote } from "../lib/model";
 import { store, useApp } from "../lib/store";
 import type { GoalView, PendingApproval, Place } from "../lib/types";
 import { Prose } from "./Prose";
@@ -89,7 +89,7 @@ function Answer({ exchange, approvals }: { exchange: Exchange; approvals: Pendin
       {approvals.map((a) => <ApprovalCard key={a.id} approval={a} />)}
       {exchange.question && !exchange.clarification && <Prose text={exchange.question} animate={false} writing={false} />}
       {prose.map((p, i) => <Prose key={i} text={p.text} animate={live} writing={p.writing} initialShown={exchange.answerStarts[i] ?? 0} />)}
-      <MemoryNotes notes={exchange.memories} />
+      <MemoryNotes notes={exchange.memories} project={exchange.notes} />
       {exchange.state === "failed" && <p className="answer-note failed">{exchange.note ?? "This message could not be sent."}</p>}
       {exchange.state === "stopped" && <p className="answer-note">{exchange.note ?? "Stopped."}</p>}
     </div>
@@ -99,10 +99,12 @@ function Answer({ exchange, approvals }: { exchange: Exchange; approvals: Pendin
 /**
  * What the answer saved to or forgot from memory (architecture/web.md,
  * "Memory"): "Remembered: …" with Undo, saved without asking so the
- * conversation flows; "Forgot: …" when the user asked to forget.
+ * conversation flows; "Forgot: …" when the user asked to forget; and
+ * "Noted for this project: …" for each project note the step after the
+ * answer wrote.
  */
-function MemoryNotes({ notes }: { notes: MemoryNote[] }) {
-  if (!notes.length) return null;
+function MemoryNotes({ notes, project }: { notes: MemoryNote[]; project: ProjectNote[] }) {
+  if (!notes.length && !project.length) return null;
   return (
     <ul className="memory-notes" aria-label="Memory">
       {notes.map((n) => (
@@ -111,6 +113,14 @@ function MemoryNotes({ notes }: { notes: MemoryNote[] }) {
           <span className="memory-note-verb">{!n.saved ? "Forgot" : n.forgotten ? "Undone" : "Remembered"}</span>
           <span className="memory-note-text">{n.text}</span>
           {n.saved && !n.forgotten && <button type="button" className="memory-undo" onClick={() => void store.forgetMemory(n.number)}>Undo</button>}
+        </li>
+      ))}
+      {/* Project notes written after the answer: kept for this project only (Settings > Memory shows and removes them). */}
+      {project.map((n) => (
+        <li key={`${n.level}/${n.name}`} title="A project note, kept for this project only. Settings > Memory shows it.">
+          <NotebookPen aria-hidden />
+          <span className="memory-note-verb">{n.level === "task" ? "Noted for this task" : "Noted for this project"}</span>
+          <span className="memory-note-text">{n.title}</span>
         </li>
       ))}
     </ul>

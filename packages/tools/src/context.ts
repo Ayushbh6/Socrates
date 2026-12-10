@@ -104,7 +104,8 @@ export class RunState {
 /**
  * The turn's work memory, its goal's and its task's (agent-harness.md, "Work
  * memory"): `context_retrieve` opens and searches their topics. Only the
- * work-memory step has `write`, which the `work_memory` tool needs.
+ * work-memory step has `write`, which the `work_memory` tool needs; only a
+ * working turn has `jot`, which `memory_note` needs.
  */
 export interface WorkMemoryScope {
   goalId: string;
@@ -114,6 +115,8 @@ export interface WorkMemoryScope {
   write?: (level: "task" | "goal", target: "index" | "topic", name: string | null, text: string | null) => void;
   /** Save one entry of user memory, from the step after the turn that learns about the user; throws when it is refused. */
   remember?: (save: MemorySave) => { handle: string; created: boolean };
+  /** Jot one lesson mid-work (the `memory_note` tool): kept at once, filed after the turn. Only a working turn has it; throws when it is refused. */
+  jot?: (text: string) => { noted: boolean; pending: number };
 }
 
 /** Everything a tool handler may use for one call. */

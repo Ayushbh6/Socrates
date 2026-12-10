@@ -66,6 +66,7 @@ export function callCounts(steps: (Pick<ToolStep, "call" | "status"> & { result?
         return commands ? `Ran ${plural(commands, "command")}` : `Worked in ${plural(distinct(of), "terminal")}`;
       }
       case "memory": return of.length === 1 ? "Looked back once" : `Looked back ${of.length} times`;
+      case "note": return of.length === 1 ? "Saved to memory once" : `Saved to memory ${of.length} times`;
       case "capability": return `Used ${plural(of.length, "capability", "capabilities")}`;
       case "other": return `Used ${plural(of.length, "tool")}`;
     }

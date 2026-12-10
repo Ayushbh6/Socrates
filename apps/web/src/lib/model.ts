@@ -90,6 +90,8 @@ export interface Exchange {
   redoneFrom: Place | null;
   /** What its answer saved to or forgot from memory, and whether a saved one was undone since. */
   memories: MemoryNote[];
+  /** The project notes its step after the answer wrote, newest last. */
+  notes: ProjectNote[];
   turns: string[];
   /** Turns still working. */
   open: string[];
@@ -116,6 +118,14 @@ export function continueKeep(exchange: Exchange, conversation: string, goals: { 
 /** The limit a turn's stop names, or null for a final answer (or the context ceiling, which continuing would meet again). */
 export function limitOf(stop: string | null | undefined): Limit | null {
   return stop === "steps" || stop === "time" || stop === "tokens" ? stop : null;
+}
+
+/** One project note written after an answer: "Noted for this project: …". */
+export interface ProjectNote {
+  /** The whole project's (goal) or this task's. */
+  level: "task" | "goal";
+  name: string;
+  title: string;
 }
 
 /** One memory change shown under an answer: "Remembered: …" (with Undo), or "Forgot: …". */
@@ -257,7 +267,7 @@ function activity(model: Model, a: Activity | DraftArrived): Model {
   if (index < 0 && a.kind === "routed" && a.messageSeq != null) index = list.findIndex((e) => e.seq === a.messageSeq);
   let next = list;
   // A draft, or a redo of a question not loaded here, has nothing to join.
-  if ((a.kind === "draft" || a.kind === "redone" || a.kind === "memory") && index < 0) return model;
+  if ((a.kind === "draft" || a.kind === "redone" || a.kind === "memory" || a.kind === "note") && index < 0) return model;
   if (index < 0) {
     index = list.findLastIndex((e) => e.state !== "sending");
     const last = list[index];
@@ -356,6 +366,11 @@ function applyOne(e: Exchange, a: Activity | DraftArrived): Exchange {
       return { ...x, question: a.text, clarification: a.clarification ?? null, requestId: a.clarification?.requestId ?? x.requestId, state: a.clarification?.state === "cancelled" ? "stopped" : a.clarification?.state === "answered" ? x.state : "waiting", open: x.open.filter((t) => t !== a.turnId) };
     case "clarification_changed":
       return {...x, orderSeq: Math.max(x.orderSeq ?? x.seq ?? 0, a.seq), open: x.open.filter(t => t !== a.turnId), requestId: a.clarification.requestId, clarification: a.clarification, question: a.clarification.detail, state: a.clarification.state === "pending" ? "waiting" : a.clarification.state === "cancelled" ? "stopped" : a.clarification.state === "resuming" ? "working" : x.state};
+    case "note": {
+      // A note rewritten later in the step is shown once; one moved or removed is no longer shown at its old level.
+      const others = e.notes.filter((n) => !(n.level === a.note.level && n.name === a.note.name));
+      return { ...e, notes: a.change === "removed" ? others : [...others, a.note] };
+    }
     case "step": {
       // The request's thinking comes before what it said.
       const ms = Date.parse(a.at) - Date.parse(x.lastAt ?? x.at);
@@ -448,7 +463,7 @@ export function fromHistory(item: HistoryItem, conversation: string): Exchange {
 }
 
 function blank(e: Partial<Exchange> & Pick<Exchange, "key" | "conversation" | "at" | "message">): Exchange {
-  return { requestId: null, seq: null, attachments: [], route: null, steps: [], answers: [], answerStarts: {}, progress: [], routingThinking: null, draft: null, thinking: null, workedAt: null, lastAt: null, outputs: {}, draftCalls: {}, throughSeq: 0, question: null, clarification: null, state: "working", note: null, limit: null, sendId: null, redoneTo: null, redoneFrom: null, memories: [], turns: [], open: [], ...e };
+  return { requestId: null, seq: null, attachments: [], route: null, steps: [], answers: [], answerStarts: {}, progress: [], routingThinking: null, draft: null, thinking: null, workedAt: null, lastAt: null, outputs: {}, draftCalls: {}, throughSeq: 0, question: null, clarification: null, state: "working", note: null, limit: null, sendId: null, redoneTo: null, redoneFrom: null, memories: [], notes: [], turns: [], open: [], ...e };
 }
 
 function bySeq(a: Exchange, b: Exchange): number {

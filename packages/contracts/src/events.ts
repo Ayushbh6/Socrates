@@ -194,7 +194,7 @@ export interface EventPayloads {
    */
   work_memory_written: { level?: "goal" | "task"; goal_id?: string; task_id?: string | null; target: "index" | "topic"; name: string | null; text: string | null; project_id?: string; root?: string; by?: MemoryAuthor };
   /** The step after a turn that may record what it established: queued, then how it ended. `project_id` only on steps of a folder's memory. */
-  work_memory_step: { project_id?: string; outcome: "pending" | "written" | "nothing" | "not_worth" | "skipped" | "failed"; detail: string | null; writes: number; /** Entries of user memory the step saved (learning after the turn). */ remembered?: number; /** The decider's readings: work notes, and something lasting about the user. */ readings?: { work: number; user: number }; decision?: { budget: number; estimatedTokens: number; images: number; omittedCalls: number; fallback: string | null } };
+  work_memory_step: { project_id?: string; outcome: "pending" | "written" | "nothing" | "not_worth" | "skipped" | "failed"; detail: string | null; writes: number; /** Entries of user memory the step saved (learning after the turn). */ remembered?: number; /** Lessons jotted mid-work that the step was given to file. */ jots?: number; /** The decider's readings: work notes, and something lasting about the user. */ readings?: { work: number; user: number }; decision?: { budget: number; estimatedTokens: number; images: number; omittedCalls: number; fallback: string | null } };
   /** The goal's Skill shelf, resolved once and frozen so ordinary turns stay cache-stable. */
   skill_shelf_frozen: { skills: { name: string; description: string }[] };
 }

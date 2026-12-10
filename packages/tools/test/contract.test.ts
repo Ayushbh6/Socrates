@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { RESULT_CEILING_TOKENS } from "../src";
 import { harness } from "./helpers";
 
-const TOOL_ORDER = ["read", "glob", "grep", "edit", "apply_patch", "terminal", "terminal_control", "context_retrieve", "capability_search", "capability_control"];
+const TOOL_ORDER = ["read", "glob", "grep", "edit", "apply_patch", "terminal", "terminal_control", "context_retrieve", "memory_note", "capability_search", "capability_control"];
 
 /** One invalid call per tool. Each must fail with the corrective shape and change nothing. */
 const INVALID: [string, unknown][] = [
@@ -17,6 +17,7 @@ const INVALID: [string, unknown][] = [
   ["terminal", { command: "touch created-by-invalid-call", yield_ms: 10 }],
   ["terminal_control", { action: "explode", terminal: "x" }],
   ["context_retrieve", { action: "inspect", ref: "" }],
+  ["memory_note", { text: "" }],
   ["capability_search", { query: "pdf", limit: 0 }],
   ["capability_control", { action: "activate" }],
 ];
@@ -31,7 +32,7 @@ function expectCorrective(json: any) {
 }
 
 describe("tool contract", () => {
-  it("exposes exactly the ten permanent tools in their fixed order with plain object schemas", () => {
+  it("exposes exactly the eleven permanent tools in their fixed order with plain object schemas", () => {
     const h = harness();
     expect(h.runner.definitions.map((d) => d.name)).toEqual(TOOL_ORDER);
     for (const d of h.runner.definitions) {

@@ -30,4 +30,28 @@ describe("memory under an answer", () => {
     expect(reduce(model, { type: "server", message: memory("t1", "edited", 9, "Other.") }).conversations.main![0]!.memories).toHaveLength(2);
     expect(reduce(model, { type: "server", message: memory("t9", "saved", 9, "Other.") }).conversations).toEqual(model.conversations);
   });
+
+  it("shows the project notes its step wrote after the answer: one line per note, a rewrite once, a moved one at its new level", () => {
+    const note = (turnId: string, change: string, level: string, name: string, title: string) => act({ kind: "note", turnId, change, note: { level, name, title } });
+    const model = run(
+      ...asked("t1", "Make the button rounder."),
+      act({ kind: "finished", turnId: "t1", status: "completed", reason: null }),
+      note("t1", "saved", "task", "buttons", "Where button variants live"),
+      note("t1", "saved", "task", "buttons", "Where the button variants live"),
+      note("t1", "saved", "task", "release", "Release steps"),
+    );
+    expect(model.conversations.main![0]!.notes).toEqual([
+      { level: "task", name: "buttons", title: "Where the button variants live" },
+      { level: "task", name: "release", title: "Release steps" },
+    ]);
+    // Moved up to the whole project: written there, removed from the task.
+    const moved = [note("t1", "saved", "goal", "release", "Release steps"), note("t1", "removed", "task", "release", "release")].reduce((m, message) => reduce(m, { type: "server", message }), model);
+    expect(moved.conversations.main![0]!.notes).toEqual([
+      { level: "task", name: "buttons", title: "Where the button variants live" },
+      { level: "goal", name: "release", title: "Release steps" },
+    ]);
+    expect(reduce(model, { type: "server", message: note("t9", "saved", "task", "other", "Other") }).conversations).toEqual(model.conversations);
+    // The answer stays done while its notes arrive.
+    expect(model.conversations.main![0]!.state).toBe("done");
+  });
 });

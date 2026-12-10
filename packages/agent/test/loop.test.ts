@@ -22,7 +22,7 @@ describe("the agent loop", () => {
 
     const first = model.requests[0]!;
     expect(first.system).toBe(AGENT_SYSTEM_PROMPT);
-    expect(first.tools!.map((t) => t.name)).toEqual(["read", "glob", "grep", "edit", "apply_patch", "terminal", "terminal_control", "context_retrieve", "capability_search", "capability_control"]);
+    expect(first.tools!.map((t) => t.name)).toEqual(["read", "glob", "grep", "edit", "apply_patch", "terminal", "terminal_control", "context_retrieve", "memory_note", "capability_search", "capability_control"]);
     const text = contextText(first);
     const order = ["# GOAL", "## PREVIOUS_EXCHANGE", "# TASK\n", "# CURRENT_TIME", "# CURRENT_REQUEST"].map((b) => text.indexOf(b));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);

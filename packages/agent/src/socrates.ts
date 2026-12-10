@@ -22,7 +22,7 @@ import { type ContextBudgets, DEFAULT_BUDGETS } from "./budgets";
 import { createCompactor } from "./compaction";
 import { applyAnchors, type AnchorDecision, type AnchorChange } from "./anchors";
 import { type GateReading, type MemoryGate, RECALL_AT, USER_AT } from "./gates";
-import { WORK_AT, WORK_FOLLOW_UP_MAX_STEPS, type WorkScope, WorkMemoryFiles, WorkMemorySteps, workMemoryBlock, workMemoryScope, memoryStepSkill, buildWorkDecision, workFallbackState } from "./work-memory";
+import { WORK_AT, WORK_FOLLOW_UP_MAX_STEPS, type WorkScope, WorkMemoryFiles, WorkMemorySteps, workMemoryBlock, workMemoryScope, memoryStepSkill, buildWorkDecision, workFallbackState, jotMidWork, pendingJots, clearJots } from "./work-memory";
 import { MEMORY_ON, type MemoryChange, type MemorySettings, applyMemory, memoryCandidates, memoryForRouting, memoryHint } from "./memory";
 export { MAX_GOAL_ANCHORS } from "./anchors";
 
@@ -1015,6 +1015,13 @@ export class Socrates {
       ...(options.onStatus ? { onStatus: options.onStatus } : {}),
       ...(this.options.log ? { log: this.options.log } : {}),
     });
+    // A lesson jotted mid-work (memory_note) is kept at once, with the turn's refs: a stop or a limit does not lose it.
+    const jot = (text: string) => {
+      if (!(this.options.memory?.() ?? MEMORY_ON).save) throw new Error("Saving memories is off, so nothing was noted.");
+      const kept = jotMidWork(store, memoryScope, { goal_id: goal.id, task_id: turn.taskId, chat_id: turn.chatId, turn_id: turn.id }, turn.projectTurn, text);
+      if (kept.noted) this.options.semantic?.scheduleSync();
+      return kept;
+    };
     options.onProgress?.("starting");
     const outcome = await runAgent({
       model: this.options.model,
@@ -1027,7 +1034,7 @@ export class Socrates {
       startedAt,
       context,
       ...(images.length ? { images } : {}),
-      scope: { binding: { goalId: goal.id, taskId: turn.taskId!, chatId: turn.chatId, turnId: turn.id }, workspace, run, signal, vision, ...(memorySettings.use ? { workMemory: { goalId: memoryScope.goalId, taskId: memoryScope.taskId } } : {}) },
+      scope: { binding: { goalId: goal.id, taskId: turn.taskId!, chatId: turn.chatId, turnId: turn.id }, workspace, run, signal, vision, ...(memorySettings.use ? { workMemory: { goalId: memoryScope.goalId, taskId: memoryScope.taskId, ...(memorySettings.save ? { jot } : {}) } } : {}) },
       limits: this.limits,
       budgets: this.budgets,
       compact,
@@ -1067,7 +1074,8 @@ export class Socrates {
     const settings = this.options.memory?.() ?? MEMORY_ON;
     const gate = this.options.gate?.();
     const calls = store.evidenceForTurn(turn.id);
-    if (!settings.save || !gate) return;
+    // Lessons jotted mid-work are filed whatever the decider reads, and without one.
+    if (!settings.save || (!gate && !pendingJots(store, scope).length)) return;
     const refs: EventRefs = { goal_id: goal.id, task_id: turn.taskId, chat_id: turn.chatId, turn_id: turn.id };
     store.recordWorkMemoryStep(refs, { outcome: "pending", detail: null, writes: 0 });
     const controller = new AbortController();
@@ -1076,10 +1084,11 @@ export class Socrates {
     this.workSteps.schedule(goal.id, async () => {
       let writes = 0;
       let remembered = 0;
+      let jotted = 0;
       let readings: { work: number; user: number } | null = null;
       let decision: import("@socrates/contracts").EventPayloads["work_memory_step"]["decision"];
       const end = (outcome: "written" | "nothing" | "not_worth" | "skipped" | "failed", detail: string | null) => {
-        try { store.recordWorkMemoryStep(refs, { outcome, detail, writes, ...(remembered ? { remembered } : {}), ...(readings ? { readings } : {}), ...(decision ? { decision } : {}) }); } catch { /* The store closed under a step that outlived it. */ }
+        try { store.recordWorkMemoryStep(refs, { outcome, detail, writes, ...(remembered ? { remembered } : {}), ...(jotted ? { jots: jotted } : {}), ...(readings ? { readings } : {}), ...(decision ? { decision } : {}) }); } catch { /* The store closed under a step that outlived it. */ }
       };
       try {
         if (signal.aborted) return end("skipped", controller.signal.aborted ? "Saving memories was turned off" : "Socrates stopped before the step ran");
@@ -1090,15 +1099,18 @@ export class Socrates {
         const packet = buildWorkDecision(packetInput);
         const fallback = prepared.unavailable ?? (packet.overflow ? `Mandatory input exceeds ${DECIDER_INPUT_TOKENS}-token allowance; full turn retained` : null);
         decision = { budget: DECIDER_INPUT_TOKENS, estimatedTokens: packet.estimatedTokens, images: prepared.images.length, omittedCalls: packet.omitted, fallback };
-        readings = fallback ? null : await gate.readWork({
+        readings = fallback || !gate ? null : await gate.readWork({
           state: packet.state, images: prepared.images,
           trace: { role: "decision", userEventId: turn.userEventId, turnId: turn.id, goalId: goal.id, taskId: turn.taskId, chatId: turn.chatId },
         }, signal);
         if (signal.aborted) return end("skipped", controller.signal.aborted ? "Saving memories was turned off" : "Socrates stopped before the step ran");
         if (!(this.options.memory?.() ?? MEMORY_ON).save) return end("skipped", "Saving memories was turned off");
-        if (!fallback && readings === null) return end("skipped", "The decider could not be asked");
+        // What was jotted mid-work, in this turn or one that ended without a step, runs the step by itself.
+        const jots = pendingJots(store, scope);
+        jotted = jots.length;
+        if (!jots.length && !fallback && readings === null) return end("skipped", "The decider could not be asked");
         // Either question at its bar runs the step; a fallback (no reading) lets the agent assess.
-        if (readings && readings.work < WORK_AT && readings.user < USER_AT) return end("not_worth", `The decider said ${readings!.work.toFixed(2)} for work notes and ${readings!.user.toFixed(2)} about the user`);
+        if (!jots.length && readings && readings.work < WORK_AT && readings.user < USER_AT) return end("not_worth", `The decider said ${readings!.work.toFixed(2)} for work notes and ${readings!.user.toFixed(2)} about the user`);
         if (fallback && attachments.length && !this.options.model.vision) return end("skipped", "Image assessment fallback unavailable: the configured agent cannot see images; no memory inferred");
         // What the answer already saved as user memory is not recorded again (a decision is kept once).
         const saved = store.listEvents({ turnId: turn.id, type: "memory_saved" }).map((e) => {
@@ -1108,7 +1120,7 @@ export class Socrates {
         // One step files everything: it has both tools whichever question said yes, so a
         // project rule is never written as a note, nor a how-to as a rule. Only this project's entries are listed.
         const remembers = store.listMemories().filter((m) => !m.goalId || m.goalId === goal.id).map((m) => ({ handle: m.handle, kind: m.kind, everywhere: !m.goalId, text: m.text }));
-        const skill = { role: "user" as const, content: memoryStepSkill({ turnNumber: turn.projectTurn, general: scope.general, remembered: remembers, savedThisTurn: saved, removed: store.memoriesRemovedByUser(goal.id).map((m) => m.text) }) };
+        const skill = { role: "user" as const, content: memoryStepSkill({ turnNumber: turn.projectTurn, general: scope.general, remembered: remembers, savedThisTurn: saved, removed: store.memoriesRemovedByUser(goal.id).map((m) => m.text), jots }) };
         const tools = this.runner.workMemoryDefinitions({ work: true, user: true });
         let messages = [...input.transcript, skill];
         // Always bound the writer too. Native reasoning/tool results in the working
@@ -1147,6 +1159,8 @@ export class Socrates {
           onResponse: (response) => store.appendEvent("agent_message", { response, phase: "work" }, refs),
         });
         if (signal.aborted) return end("skipped", controller.signal.aborted ? "Saving memories was turned off" : "Socrates stopped during the step");
+        // The step read the jots and filed what was worth keeping: they leave the waiting list. A failed or stopped step keeps them.
+        clearJots(store, scope, refs, jots);
         end(writes || remembered ? "written" : "nothing", writes || remembered ? null : reply?.trim().slice(0, 200) || "No reply within the step's limit");
       } catch (error) {
         end(signal.aborted ? "skipped" : "failed", signal.aborted ? (controller.signal.aborted ? "Saving memories was turned off" : "Socrates stopped during the step") : error instanceof Error ? error.message : String(error));

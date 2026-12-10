@@ -110,6 +110,39 @@ describe("memory", () => {
     expect(JSON.parse(response.body).decider).toBe("no_key");
   });
 
+  it("shows a lesson jotted mid-work as a row, and the note filed after the answer under that answer, live and in history", async () => {
+    const router = new Responder("r", (_m, request) => (naming(request) ? { text: "Buttons" } : createGoal("Shop", "Rounder buttons")));
+    let step = 0;
+    const agent = new Responder("a", (_m, request) => {
+      const last = request.messages.at(-1)!;
+      const guide = last.role === "user" && JSON.stringify(last.content).includes("<MEMORY_LEVELS>");
+      const inStep = guide || step > 0;
+      if (inStep) {
+        step++;
+        if (step === 1) return { toolCalls: [{ name: "work_memory", input: { action: "write_topic", level: "task", topic: "buttons", text: "# Where button variants live\nSteps\n1. Edit ui/button.tsx.\nEvidence: turns 1" } }] };
+        if (step === 2) return { toolCalls: [{ name: "work_memory", input: { action: "write_index", level: "task", text: "- Change a button → topic buttons · turn 1" } }] };
+        return { text: "Wrote buttons." };
+      }
+      const jotted = request.messages.some((m) => m.role === "tool");
+      return jotted ? final({ full_answer: "The button is rounder." }) : { toolCalls: [{ name: "memory_note", input: { text: "The button variants live in ui/button.tsx, not in the theme." } }] };
+    });
+    const live = await liveServer(router, agent);
+    const p = await live.page();
+    p.send({ type: "send", id: "m1", text: "Make the primary button rounder.", to: "main" });
+    const row = await p.next((m) => m.type === "activity" && m.kind === "tool_started" && m.call?.tool === "memory_note");
+    expect(row.call).toMatchObject({ kind: "note", verb: "Noted for this project", detail: "The button variants live in ui/button.tsx, not in the theme." });
+    await p.next(isResult("m1"));
+    const note = await p.next((m) => m.type === "activity" && m.kind === "note");
+    const turnId = live.rt.store.listEvents({ type: "turn_bound" }).at(-1)!.turn_id!;
+    expect(note).toMatchObject({ turnId, change: "saved", note: { level: "task", name: "buttons", title: "Where button variants live" } });
+    await live.rt.socrates!.workMemoryIdle();
+    // The waiting list itself is never announced: neither when the jot was kept nor when it was cleared.
+    expect(live.rt.store.listEvents({ turnId, type: "work_memory_written" }).map((e) => (e.payload as { name: string | null }).name)).toEqual(["mid-work-jots", "buttons", null, "mid-work-jots"]);
+    expect(live.rt.store.workTopic(live.rt.store.listGoals()[0]!.id, live.rt.store.listEvents({ type: "turn_bound" }).at(-1)!.task_id!, "mid-work-jots")).toBeNull();
+    const history = JSON.parse((await live.app.inject({ method: "GET", url: "/api/history", headers: { authorization: `Bearer ${live.token}`, host: `127.0.0.1:${live.port}` } })).body);
+    expect(history.items[0].activities.filter((a: { kind: string }) => a.kind === "note")).toEqual([expect.objectContaining({ change: "saved", note: { level: "task", name: "buttons", title: "Where button variants live" } })]);
+  });
+
   it("lists work memory by goal, then by task, with each part's folder, and removes a topic", async () => {
     const live = await liveServer(new Responder("r", () => ({ text: "" })), new Responder("a", () => ({ text: "" })));
     const store = live.rt.store;
