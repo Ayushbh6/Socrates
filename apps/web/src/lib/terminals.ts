@@ -35,6 +35,15 @@ const DOCK_DEFAULT = 300;
 export const dockMax = () => Math.max(DOCK_MIN, Math.round(window.innerHeight * 0.7));
 
 /**
+ * Where a panel shorter than its terminal scrolls so that a row (the cursor's) shows:
+ * just far enough, up or down; null when the row already shows (a pixel either way counts).
+ */
+export function scrollToShow(row: { top: number; bottom: number }, view: { scrollTop: number; height: number }): number | null {
+  if (row.top >= view.scrollTop - 1 && row.bottom <= view.scrollTop + view.height + 1) return null;
+  return row.top < view.scrollTop ? row.top : row.bottom - view.height;
+}
+
+/**
  * What the panel should come forward for when the list changes: a session the
  * agent has just started, or one that has just begun to wait for input. The
  * first list a page receives brings nothing forward: those sessions were
