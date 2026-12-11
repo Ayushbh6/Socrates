@@ -173,8 +173,8 @@ describe("history and goals", () => {
     expect(main.next).toBeNull();
     expect(main.items.map((i: { message: string }) => i.message)).toEqual(["Open the other one.", "Also add a changelog.", "Fix checkout."]);
     expect(main.items[0]).toMatchObject({ question: "Which one?", parts: [] });
-    expect(main.items[1].parts[0]).toMatchObject({ lane: 1, handedOff: true, task: { number: 2, title: "Docs" }, answer: "Re: Also add a changelog." });
-    expect(main.items[2].parts[0]).toMatchObject({ projectTurn: first.projectTurn, lane: null, handedOff: false, goal: { number: 1, title: "Shop" }, status: "completed", interrupted: null, toolCalls: [{ handle: "e1", line: "read src/cart.js", status: "ok" }, { handle: "e2", line: "terminal: npm test", status: "error" }] });
+    expect(main.items[1].parts[0]).toMatchObject({ lane: 1, laneId: lane.id, handedOff: true, task: { number: 2, title: "Docs" }, answer: "Re: Also add a changelog." });
+    expect(main.items[2].parts[0]).toMatchObject({ projectTurn: first.projectTurn, lane: null, laneId: null, handedOff: false, goal: { number: 1, title: "Shop" }, status: "completed", interrupted: null, toolCalls: [{ handle: "e1", line: "read src/cart.js", status: "ok" }, { handle: "e2", line: "terminal: npm test", status: "error" }] });
 
     const laneHistory = (await request("GET", `/api/history?conversation=${lane.id}`)).json();
     expect(laneHistory.items.map((i: { message: string; parts: { handedOff: boolean }[] }) => [i.message, i.parts[0]!.handedOff])).toEqual([["Also add a changelog.", false], ["Write the docs.", false]]);

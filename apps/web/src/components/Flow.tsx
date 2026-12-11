@@ -2,7 +2,7 @@ import { SessionContinuation } from "./SessionContinuation";
 import { X } from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { type CSSProperties, type PointerEvent, type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
-import { CONTINUE_MESSAGE, continueKeep, currentRoute, orbDocked, orbState, viewedExchange } from "../lib/model";
+import { CONTINUE_MESSAGE, continueKeep, currentRoute, laneCopy, laneOf, orbDocked, orbState, viewedExchange } from "../lib/model";
 import { useFollow } from "../lib/follow";
 import { type AppState, store } from "../lib/store";
 import type { Dock } from "../lib/terminals";
@@ -32,8 +32,10 @@ export interface FlowView {
   following: string | null;
   sent: string | null;
   focused: number | null;
+  /** A closed lane opened from the sidebar, kept so it still reads as closed once it leaves the recent closed lanes. */
+  reading?: { id: string; number: number } | null;
 }
-export const emptyFlowView = (): FlowView => ({ conversation: "main", selected: undefined, following: null, sent: null, focused: null });
+export const emptyFlowView = (): FlowView => ({ conversation: "main", selected: undefined, following: null, sent: null, focused: null, reading: null });
 
 export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { app: AppState; mode: Mode; dock: Dock; onMode: (mode: Mode) => void; onSettings: () => void; view: FlowView; setView: Dispatch<SetStateAction<FlowView>> }) {
   const { conversation, selected, following, sent } = view;
@@ -50,8 +52,10 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
 
   const lanes = app.model.live?.lanes ?? app.status?.lanes ?? [];
   const lane = lanes.find((l) => l.id === conversation) ?? null;
+  const closedLanes = app.model.live?.closedLanes ?? app.status?.closedLanes ?? [];
   // A closed lane opened from the sidebar is read, not written to: messages go to main (web.md, "Sidebar").
-  const closedLane = lane ? null : (app.model.live?.closedLanes ?? app.status?.closedLanes ?? []).find((l) => l.id === conversation) ?? null;
+  // One older than the recent closed lanes, or pushed out of them, is still closed, by the number it was opened with.
+  const closedLane = lane ? null : closedLanes.find((l) => l.id === conversation) ?? (view.reading?.id === conversation ? view.reading : null);
   const board = strands(app.model).length > 0;
   // A lane that closed takes the canvas back to main. A lane the page follows into can be named by
   // its first activity before the live state lists it, so only a lane once listed and now gone counts as closed.
@@ -85,7 +89,12 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
   const pendingLane = following ? app.model.pending.find((e) => e.sendId === following) ?? null : null;
   // Keep the question just sent on the canvas while earlier queued work is saved and run.
   const waiting = sent ? list.find((e) => e.sendId === sent && !e.route && (e.state === "working" || e.state === "sending")) ?? null : null;
-  const exchange = viewedExchange(list, selected, pendingLane ?? waiting);
+  // A question main handed to a lane, chosen from main's list, is shown in its lane: the lane's copy, or main's
+  // (which carries the lane's answer) while the lane's history does not hold it.
+  const asked = conversation !== "main" && selected ? (app.model.conversations.main ?? []).find((e) => e.key === selected) ?? null : null;
+  const handed = asked && laneOf(asked)?.number === (lane ?? closedLane)?.number ? laneCopy(list, asked) ?? asked : null;
+  const exchange = handed ?? viewedExchange(list, selected, pendingLane ?? waiting);
+  const wentTo = conversation === "main" && exchange ? laneOf(exchange) : null;
   // Once live work appears on a fresh page, keep its completed answer in view too.
   useEffect(() => { if (selected === undefined && exchange) setSelected(null); }, [selected, exchange?.key]);
   // An approval belongs to the question whose turn asked (a standard-mode chat's is not this canvas's); one without a turn, to the newest question here.
@@ -158,6 +167,8 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
                 Lane {closedLane.number} is closed <button type="button" onClick={() => store.reopenLane(closedLane.id)}>Reopen it</button>
                 <button type="button" onClick={() => { setConversation("main"); setSelected(null); }}>Back to Main</button>
               </p>
+            ) : wentTo ? (
+              <p className="history-notice">Answered in lane {wentTo.number}</p>
             ) : exchange && selected && !latest && (
               <p className="history-notice">
                 An earlier question <button type="button" onClick={() => setSelected(null)}>Return to the latest</button>
@@ -208,12 +219,18 @@ export function Flow({ app, mode, dock, onMode, onSettings, view, setView }: { a
         selected={selected ?? null}
         onClose={() => setSidebar(false)}
         onOpen={(c, key) => {
+          // A question main handed whole to a lane opens in that lane, wherever it is chosen, so it always shows its lane and whether it is closed.
+          const chosen = c === "main" && key ? (app.model.conversations.main ?? []).find((e) => e.key === key) ?? null : null;
+          const went = chosen ? laneOf(chosen) : null;
+          const to = (went && (went.id ?? [...lanes, ...closedLanes].find((l) => l.number === went.number)?.id)) || c;
+          const open = to === "main" || lanes.some((l) => l.id === to);
           // A closed lane chosen here stays on the canvas; its history is loaded on demand.
-          if (c !== "main" && !lanes.some((l) => l.id === c)) {
-            listed.current.delete(c);
-            void store.loadConversation(c);
+          if (!open) {
+            listed.current.delete(to);
+            void store.loadConversation(to);
           }
-          setView((v) => ({ ...v, conversation: c, selected: key, sent: null, following: null }));
+          const number = went?.number ?? closedLanes.find((l) => l.id === to)?.number;
+          setView((v) => ({ ...v, conversation: to, selected: key, sent: null, following: null, reading: !open && number ? { id: to, number } : null }));
           setSidebar(false);
         }}
       />

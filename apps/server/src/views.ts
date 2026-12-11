@@ -23,6 +23,8 @@ export interface HistoryPart {
   chat: number;
   /** The lane the part ran in, or null for the main conversation. */
   lane: number | null;
+  /** That lane's id, so a page can open the lane a question went to (web.md, "Sidebar"). */
+  laneId: string | null;
   /** A main-conversation part handed to the lane busy with its task. */
   handedOff: boolean;
   /** Why a handed-off part runs in its lane: the lane worked its task, or main was busy and it was placed beside it. */
@@ -123,6 +125,7 @@ function part(store: LedgerStore, t: Turn, laneId: string | null): HistoryPart {
     task: { number: task.number, title: task.title },
     chat: t.chatId ? store.requireChat(t.chatId).ordinal : 1,
     lane: t.laneId ? store.requireLane(t.laneId).number : null,
+    laneId: t.laneId ?? null,
     handedOff: laneId === null && t.laneId !== null,
     ...(laneId === null && t.laneId !== null ? { handoffReason: (store.listEvents({ turnId: t.id, type: "turn_moved_to_lane" }).at(-1)?.payload as { reason?: "busy_task" | "parallel" } | undefined)?.reason ?? "busy_task" } : {}),
     ...routeReason(store, t.id),

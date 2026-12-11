@@ -2,7 +2,7 @@ import { SidebarHeading } from "./SidebarChrome";
 import { ChevronDown, ChevronRight, RotateCcw, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
-import { type Exchange, asked, dayLabel, handedAway, viewedExchange } from "../lib/model";
+import { type Exchange, asked, dayLabel, laneCopy, laneOf, viewedExchange } from "../lib/model";
 import { type AppState, store } from "../lib/store";
 import { laneTone } from "../lib/terminals";
 import type { ClosedLane, Lane } from "../lib/types";
@@ -36,8 +36,16 @@ export function Sidebar({ app, open, conversation, selected, onClose, onOpen }: 
   const closed = (app.model.live?.closedLanes ?? app.status?.closedLanes ?? []).filter((c) => !lanes.some((l) => l.id === c.id));
   const grouped = lanes.length > 0 || closed.length > 0;
   const main = app.model.conversations.main ?? [];
-  // Today's handed questions belong to their lane's group; earlier days keep main's whole list.
-  const mainToday = main.filter((e) => dayLabel(e.at) === TODAY && !handedAway(e));
+  // Today's handed questions belong to their lane's group, or its closed lane's row; one whose lane shows neither stays in Main.
+  // Earlier days keep main's whole list, each handed question marked with its lane.
+  const inItsLane = (e: Exchange): boolean => {
+    const went = laneOf(e);
+    if (!went) return false;
+    if (closed.some((c) => c.number === went.number)) return true;
+    const open = lanes.find((l) => l.number === went.number);
+    return !!open && !!laneCopy(app.model.conversations[open.id] ?? [], e);
+  };
+  const mainToday = main.filter((e) => dayLabel(e.at) === TODAY && !inItsLane(e));
   const earlier = grouped ? main.filter((e) => dayLabel(e.at) !== TODAY) : main;
   const questions = (conv: string, list: Exchange[]) => {
     const latest = latestOf(app, conv);
@@ -147,15 +155,19 @@ function ClosedRow({ lane, current, onOpen }: { lane: ClosedLane; current: boole
 function Questions({ items, current, latest, onChoose }: { items: Exchange[]; current: string | null; latest: string | null; onChoose: (key: string | null) => void }) {
   return (
     <>
-      {items.map((e) => (
-        <button key={e.key} type="button" className="sidebar-item question-item" data-current={current === e.key} onClick={() => onChoose(e.key === latest ? null : e.key)}>
+      {items.map((e) => {
+        // A question that went to a lane says so: choosing it opens it in that lane.
+        const went = laneOf(e);
+        return (
+        <button key={e.key} type="button" className="sidebar-item question-item" data-current={current === e.key} onClick={() => onChoose(e.key === latest ? null : e.key)} title={went ? `Asked in Main, answered in lane ${went.number}` : undefined}>
           <span className="question-item-text">{e.message.trim() || imagesOnly(e.attachments.length)}</span>
           <span className="question-item-foot">
-            <small>{e.route ? e.route.task.title : e.question ? "question" : ""}{e.state === "working" || e.state === "sending" ? " · working" : e.state === "stopped" ? " · stopped" : ""}</small>
+            <small>{went && <span className="question-item-lane"><LaneMark lane={{ number: went.number }} /> Lane {went.number}{e.route ? " · " : ""}</span>}{e.route ? e.route.task.title : e.question ? "question" : ""}{e.state === "working" || e.state === "sending" ? " · working" : e.state === "stopped" ? " · stopped" : ""}</small>
             <time dateTime={e.at}>{asked(e.at)}</time>
           </span>
         </button>
-      ))}
+        );
+      })}
     </>
   );
 }
