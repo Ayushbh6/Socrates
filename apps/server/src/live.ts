@@ -5,6 +5,7 @@ import { abortable } from "@socrates/shared";
 import type { ApprovalOrigin, ApprovalRequest } from "@socrates/tools";
 import type { WebSocket } from "ws";
 import { z } from "zod";
+import { withoutSelectors } from "@socrates/store";
 import { activityOf } from "./activity";
 import { ATTACHMENTS_MAX, findAttachment, viewOf } from "./attachments";
 import type { Runtime } from "./runtime";
@@ -452,8 +453,10 @@ export class LiveHub {
     if (!run || run.controller.signal.aborted || turn?.status !== "in_progress") return;
     const key = draftKey(turnId, draft);
     if ((this.drafts.get(key)?.message.call ?? 0) > draft.call) return;
-    const tail = draft.kind === "thinking" && draft.text.length > THINKING_DRAFT_CHARS ? { text: draft.text.slice(-THINKING_DRAFT_CHARS), length: draft.text.length } : {};
-    this.drafts.set(key, { runId, message: { type: "draft", conversation: turn.laneId ?? "main", turnId, ...draft, ...tail } });
+    // What a tool prints goes out as printed; the model's own words name work by its title.
+    const text = draft.kind === "output" ? draft.text : withoutSelectors(this.runtime.store, draft.text, { arriving: true });
+    const tail = draft.kind === "thinking" && text.length > THINKING_DRAFT_CHARS ? { text: text.slice(-THINKING_DRAFT_CHARS), length: text.length } : {};
+    this.drafts.set(key, { runId, message: { type: "draft", conversation: turn.laneId ?? "main", turnId, ...draft, text, ...tail } });
     this.draftsUnsent.add(key);
     this.draftTimer ??= setTimeout(() => {
       this.draftTimer = null;

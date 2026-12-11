@@ -1,7 +1,7 @@
 import type { EventPayloads, MemoryKind, StoredEvent, TurnStop } from "@socrates/contracts";
 import { callLine } from "@socrates/retrieval";
 import { MID_WORK_JOTS } from "@socrates/tools";
-import type { Clarification, LedgerStore } from "@socrates/store";
+import { type Clarification, type LedgerStore, withoutSelectors } from "@socrates/store";
 import { type AttachmentView, viewOf } from "./attachments";
 import { type CallView, type ResultView, describeCall, describeResult } from "./calls";
 
@@ -119,8 +119,8 @@ export function activityOf(store: LedgerStore, event: StoredEvent): Activity | n
     case "agent_message": {
       const p = event.payload as EventPayloads["agent_message"];
       // Narration before tool calls and the model's thinking; the final answer arrives as `answer`.
-      const narration = p.phase === "work" && p.response.toolCalls.length ? p.response.text.trim() : "";
-      const thinking = p.response.reasoning?.trim() ?? "";
+      const narration = p.phase === "work" && p.response.toolCalls.length ? withoutSelectors(store, p.response.text.trim()) : "";
+      const thinking = withoutSelectors(store, p.response.reasoning?.trim() ?? "");
       if ((!narration && !thinking) || !turn) return null;
       return { ...base, kind: "step", turnId: turn.id, text: narration.slice(0, STEP_TEXT_CHARS), thinking: thinking ? thinking.slice(0, THINKING_CHARS) : null, thinkingTruncated: thinking.length > THINKING_CHARS };
     }
@@ -140,7 +140,9 @@ export function activityOf(store: LedgerStore, event: StoredEvent): Activity | n
     }
     case "assistant_response": {
       if (!turn) return null;
-      const text = (event.payload as EventPayloads["assistant_response"]).text;
+      // A task's answer names work by its title, never by a selector the model let slip.
+      const said = (event.payload as EventPayloads["assistant_response"]).text;
+      const text = turn.kind === "clarification" ? said : withoutSelectors(store, said);
       return turn.kind === "clarification" ? { ...base, kind: "question", turnId: turn.id, text, clarification: store.clarification(turn.id), ...(original ? {original} : {}) } : { ...base, kind: "answer", turnId: turn.id, text };
     }
     case "clarification_cancelled":
@@ -151,7 +153,7 @@ export function activityOf(store: LedgerStore, event: StoredEvent): Activity | n
     case "turn_interrupted": {
       // A stopped answer keeps what had been written.
       const p = event.payload as EventPayloads["turn_interrupted"];
-      return turn ? { ...base, kind: "finished", turnId: turn.id, status: "interrupted", reason: p.reason, partial: p.partial_answer ?? null } : null;
+      return turn ? { ...base, kind: "finished", turnId: turn.id, status: "interrupted", reason: p.reason, partial: withoutSelectors(store, p.partial_answer ?? null) } : null;
     }
     case "turn_moved_to_lane": {
       const p = event.payload as EventPayloads["turn_moved_to_lane"];
