@@ -232,7 +232,7 @@ export function workMemorySkill(turnNumber: number, general = false, saved: { ha
     ? `\n\nAlready saved this turn as user memory, with the answer; never record these again, in any words (the user undid the ones marked so: do not keep them at all):\n${saved.map((m) => `- ${m.handle}${m.undone ? " (undone by the user)" : ""}: ${JSON.stringify(m.text)}`).join("\n")}`
     : "";
   const jotted = jots.length
-    ? `\n\nJotted mid-work with memory_note, by you, as worth keeping (topic ${MID_WORK_JOTS}):\n${jots.map(jotLine).join("\n")}\nThese qualify: file each into the topic it belongs to, rewriting one that covers its subject or writing a new one, unless a topic already says it or later work in this turn proved it wrong. Never write or remove ${MID_WORK_JOTS} yourself: Socrates clears these lines when you finish.`
+    ? `\n\nJotted mid-work with memory_note, by you (topic ${MID_WORK_JOTS}):\n${jots.map(jotLine).join("\n")}\nJudge each by step 1. File one that holds into the topic it belongs to, rewriting a topic that covers its subject or writing a new one; leave out one that only restates what the files say plainly, that a topic already says, or that later work proved wrong. Never write or remove ${MID_WORK_JOTS} yourself: Socrates clears these lines when you finish.`
     : "";
   return `<WORK_MEMORY_SKILL>
 Your answer is saved. Assess whether the completed work established a reusable lesson; record only what a later turn should know. A classifier bypass is not a positive decision: retrieve missing evidence before saving; if you cannot verify a lesson, save nothing. Socrates keeps these notes outside the user's folders: write them only with the work_memory tool, and do not repeat your answer.
@@ -289,7 +289,7 @@ Memory has three levels, and each thing worth keeping goes in exactly one:
 1. Who the user is, everywhere: user_memory, scope user.
 2. How the user likes to work, in every project: user_memory, scope user.
 3. This project only: a rule the user wants followed here is user_memory scope goal; how the work is done here (a procedure, a lesson, a decision of the work) is a work_memory note.
-${input.jots?.length ? "You jotted lessons mid-work in this task (listed below): file them." : 'Most turns leave nothing to keep. Then reply "Nothing to record." and stop.'}
+${input.jots?.length ? 'You jotted lessons mid-work in this task (listed below): judge them and file the ones that hold. If nothing holds, reply "Nothing to record." and stop.' : 'Most turns leave nothing to keep. Then reply "Nothing to record." and stop.'}
 </MEMORY_LEVELS>`,
     workMemorySkill(input.turnNumber, input.general, input.savedThisTurn, input.jots ?? []),
     userMemorySkill(input.remembered, input.savedThisTurn, false, input.general, input.removed ?? []),

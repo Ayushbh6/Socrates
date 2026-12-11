@@ -610,8 +610,8 @@ describe("a lesson jotted mid-work", () => {
     const step = model.requests[2]!;
     expect(step.tools?.map((t) => t.name)).toEqual(["work_memory", "user_memory", "context_retrieve"]);
     const guide = guideOf(step);
-    expect(guide).toContain("You jotted lessons mid-work in this task (listed below): file them.");
-    expect(guide).toContain(`Jotted mid-work with memory_note, by you, as worth keeping (topic ${MID_WORK_JOTS}):\n- (turn ${turn.projectTurn}) ${LESSON}`);
+    expect(guide).toContain("You jotted lessons mid-work in this task (listed below): judge them and file the ones that hold.");
+    expect(guide).toContain(`Jotted mid-work with memory_note, by you (topic ${MID_WORK_JOTS}):\n- (turn ${turn.projectTurn}) ${LESSON}`);
     expect(guide).toContain(`Never write or remove ${MID_WORK_JOTS} yourself`);
     // Filed into a topic of its own; the waiting list is gone, in the ledger and the files.
     expect(w.store.workTopic(w.goalId, w.taskId, "buttons")!.text).toContain("ui/button.tsx");
@@ -781,7 +781,7 @@ describe("a lesson jotted mid-work", () => {
     // Nothing else is needed for the block: a task with only jots has one.
     expect(block.startsWith("# WORK_MEMORY\n\n# JOTTED_MID_WORK")).toBe(true);
     const skill = memoryStepSkill({ turnNumber: 9, general: false, remembered: [], savedThisTurn: [], jots: pendingJots(store, scope) });
-    expect(skill).toContain("unless a topic already says it or later work in this turn proved it wrong");
+    expect(skill).toContain("leave out one that only restates what the files say plainly, that a topic already says, or that later work proved wrong");
     expect(skill).not.toContain('Most turns leave nothing to keep.');
     expect(memoryStepSkill({ turnNumber: 9, general: false, remembered: [], savedThisTurn: [] })).toContain("Most turns leave nothing to keep.");
     expect(workMemorySkill(9)).not.toContain("Jotted mid-work");
