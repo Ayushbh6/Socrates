@@ -1,6 +1,6 @@
 {
   "name": "@socrates-ai/cli",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "Socrates: one conversation for all your work. A local AI agent that routes every message to the right project and task.",
   "type": "module",
   "bin": {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Model, asked, continueKeep, currentRoute, dayLabel, emptyModel, fromHistory, handedAway, limitOf, orbDocked, orbState, reduce, replayFrom, sendTarget, viewedExchange, workLine } from "../src/lib/model";
+import { type Model, asked, continueKeep, currentRoute, dayLabel, emptyModel, fromHistory, handedAway, laneCopy, laneOf, limitOf, orbDocked, orbState, reduce, replayFrom, sendTarget, viewedExchange, workLine } from "../src/lib/model";
 import type { Activity, ActivityBody, HistoryItem, ServerMessage } from "../src/lib/types";
 
 let seq = 100;
@@ -177,6 +177,33 @@ describe("the conversation model", () => {
     expect(handedAway(main[1]!)).toBe(true);
     expect(viewedExchange(main, null)?.message).toBe("Add a --dry-run flag");
     expect(m.conversations.lane_1![0]!.answers).toEqual(["One, two, three."]);
+  });
+
+  it("names the lane a handed question went to, live and after a reload, and finds the lane's own copy of it", () => {
+    const m = run(emptyModel(),
+      act("main", { kind: "message", text: "Unrelated: three taglines" }),
+      act("main", { kind: "routed", turnId: "t41", projectTurn: 13, ...route, lane: null }),
+      act("lane_1", { kind: "lane", laneId: "lane_1", number: 1, state: "opened" }),
+      act("main", { kind: "handed_off", turnId: "t41", lane: 1, laneId: "lane_1", ...route, reason: "parallel" }),
+      act("lane_1", { kind: "answer", turnId: "t41", text: "One, two, three." }),
+      act("lane_1", { kind: "finished", turnId: "t41", status: "completed", reason: null }),
+    );
+    const asked = m.conversations.main![0]!;
+    expect(laneOf(asked)).toEqual({ number: 1, id: "lane_1" });
+    // Live, the lane's copy has its own key: it is found by turn.
+    expect(laneCopy(m.conversations.lane_1!, asked)?.answers).toEqual(["One, two, three."]);
+
+    const part = (handedOff: boolean, laneId?: string) => ({ turnId: "t9", projectTurn: 1, status: "completed" as const, ...route, chat: 1, lane: 1, ...(laneId ? { laneId } : {}), handedOff, answer: "Lane's answer", interrupted: null, toolCalls: [] });
+    const fromMain = fromHistory(item({ seq: 9, parts: [part(true, "lane_7")] }), "main");
+    expect(laneOf(fromMain)).toEqual({ number: 1, id: "lane_7" });
+    // An older server sends no lane id: the number still names it.
+    expect(laneOf(fromHistory(item({ seq: 9, parts: [part(true)] }), "main"))).toEqual({ number: 1, id: null });
+    // Loaded from history, the lane's copy shares main's key.
+    const inLane = fromHistory(item({ seq: 9, parts: [part(false, "lane_7")] }), "lane_7");
+    expect(laneCopy([inLane], fromMain)).toBe(inLane);
+    // A question main answered itself, even in part, stays main's.
+    expect(laneOf(fromHistory(item({ seq: 9, parts: [{ ...part(false), lane: null, turnId: "t8" }, part(true, "lane_7")] }), "main"))).toBeNull();
+    expect(laneOf(inLane)).toBeNull();
   });
 
   it("shows what the user added while a turn worked as a step of that turn", () => {

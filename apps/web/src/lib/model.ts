@@ -16,7 +16,7 @@ export type Step =
   /** A tool call in plain words, and once it finished, what it returned. */
   | { kind: "tool"; handle: string; task: string; turnId: string; call: CallView; status: "running" | "ok" | "error"; result: ResultView | null; at: string; approval?: { granted: boolean; detail: string } }
   /** The turn runs in a lane: handed to the lane working its task, or placed beside a busy main. */
-  | { kind: "handed_off"; lane: number; reason?: "busy_task" | "parallel" }
+  | { kind: "handed_off"; lane: number; laneId?: string; reason?: "busy_task" | "parallel" }
   /** What the user added while this turn worked, folded into it. */
   | { kind: "steer"; text: string; at: string }
   | { kind: "warning"; detail: string }
@@ -400,7 +400,7 @@ function applyOne(e: Exchange, a: Activity | DraftArrived): Exchange {
     case "handed_off": {
       // The lane works on it now; the main conversation's part of it is over.
       const open = x.open.filter((t) => t !== a.turnId);
-      return { ...x, steps: [...x.steps, { kind: "handed_off", lane: a.lane, ...(a.reason ? { reason: a.reason } : {}) }], open, state: open.length ? x.state : "done" };
+      return { ...x, steps: [...x.steps, { kind: "handed_off", lane: a.lane, ...(a.laneId ? { laneId: a.laneId } : {}), ...(a.reason ? { reason: a.reason } : {}) }], open, state: open.length ? x.state : "done" };
     }
     case "warning":
       return { ...x, steps: [...x.steps, { kind: "warning", detail: a.detail }] };
@@ -445,7 +445,7 @@ export function fromHistory(item: HistoryItem, conversation: string): Exchange {
     attachments: item.attachments ?? [],
     route: first ? { goal: first.goal, task: first.task, chat: first.chat, projectTurn: first.projectTurn, ...(first.reason ? { reason: first.reason } : {}) } : item.target ?? null,
     routingThinking: first?.routingThinking ?? null,
-    steps: item.parts.flatMap((p): Step[] => (p.handedOff && p.lane !== null ? [{ kind: "handed_off" as const, lane: p.lane, ...(p.handoffReason ? { reason: p.handoffReason } : {}) }] : [])),
+    steps: item.parts.flatMap((p): Step[] => (p.handedOff && p.lane !== null ? [{ kind: "handed_off" as const, lane: p.lane, ...(p.laneId ? { laneId: p.laneId } : {}), ...(p.handoffReason ? { reason: p.handoffReason } : {}) }] : [])),
     answers: item.parts.flatMap((p) => (p.answer ? [p.answer] : [])),
     question: item.question,
     clarification: item.clarification ?? null,
@@ -585,6 +585,22 @@ export function handedAway(e: Exchange): boolean {
   if (e.state !== "done" || e.open.length) return false;
   const handed = e.steps.filter((s) => s.kind === "handed_off").length;
   return handed > 0 && (e.answers.length === 0 || handed >= e.turns.length);
+}
+
+/**
+ * The lane a question went to whole, handed to the lane busy with its task or
+ * placed beside a busy main: its number, and its id when the server sent it.
+ * Null for a question main answered, even in part (web.md, "Sidebar").
+ */
+export function laneOf(e: Exchange): { number: number; id: string | null } | null {
+  if (!handedAway(e)) return null;
+  const step = e.steps.findLast((s) => s.kind === "handed_off");
+  return step?.kind === "handed_off" ? { number: step.lane, id: step.laneId ?? null } : null;
+}
+
+/** Main's copy of a handed question as its lane holds it: by key once loaded from history, by turn when it arrived live. */
+export function laneCopy(list: Exchange[], asked: Exchange): Exchange | null {
+  return list.find((e) => e.key === asked.key) ?? list.find((e) => e.turns.some((t) => asked.turns.includes(t))) ?? null;
 }
 
 /** The time of day a question was asked, for its row in the sidebar: "7:35 PM". */

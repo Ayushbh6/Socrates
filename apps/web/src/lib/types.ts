@@ -192,6 +192,8 @@ export interface HistoryPart {
   task: { number: number; title: string };
   chat: number;
   lane: number | null;
+  /** That lane's id (older servers leave it out). */
+  laneId?: string | null;
   handedOff: boolean;
   handoffReason?: "busy_task" | "parallel";
   /** The router's reason for this place, written for the user. */

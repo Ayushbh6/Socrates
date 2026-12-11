@@ -240,13 +240,13 @@ export class Runtime {
     return this.socrates?.lanes() ?? this.store.listLanes().map((lane) => ({ ...lane, running: false, waitingForApproval: false }));
   }
 
-  /** The lanes closed in the last week, at most ten, newest first, with the task each worked last (web.md, "Sidebar"). */
   /** The context limit in use and where compaction starts and stops (agent-harness.md, "Context limit"). */
   contextBudget(): { ceiling: number; trigger: number; target: number } {
     const { ceiling, trigger, target } = scaleBudgets(this.settings.contextTokens);
     return { ceiling, trigger, target };
   }
 
+  /** The lanes closed in the last week, at most ten, newest first, with the task each worked last (web.md, "Sidebar"). */
   closedLanes(limit = 10, withinMs = 7 * 24 * 60 * 60_000): ClosedLane[] {
     const since = new Date(this.store.clock.now().getTime() - withinMs).toISOString();
     return this.store.listLanes({ includeClosed: true })
