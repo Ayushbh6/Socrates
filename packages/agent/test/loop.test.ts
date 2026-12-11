@@ -22,7 +22,7 @@ describe("the agent loop", () => {
 
     const first = model.requests[0]!;
     expect(first.system).toBe(AGENT_SYSTEM_PROMPT);
-    expect(first.tools!.map((t) => t.name)).toEqual(["read", "glob", "grep", "edit", "apply_patch", "terminal", "terminal_control", "context_retrieve", "capability_search", "capability_control"]);
+    expect(first.tools!.map((t) => t.name)).toEqual(["read", "glob", "grep", "edit", "apply_patch", "terminal", "terminal_control", "context_retrieve", "memory_note", "capability_search", "capability_control"]);
     const text = contextText(first);
     const order = ["# GOAL", "## PREVIOUS_EXCHANGE", "# TASK\n", "# CURRENT_TIME", "# CURRENT_REQUEST"].map((b) => text.indexOf(b));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
@@ -94,7 +94,7 @@ describe("the agent loop", () => {
   it("ends a turn at the step limit with one tool-less wrap-up request", async () => {
     const w = await world({ files: { "a.txt": "a\n" } });
     const read = { toolCalls: [call("read", { path: "a.txt" })] };
-    const { socrates, model } = w.socrates([continueTask()], [read, read, final({ full_answer: "Partial: read a.txt twice; nothing else done." })], { limits: { maxSteps: 2 } });
+    const { socrates, model } = w.socrates([continueTask()], [read, read, final({ full_answer: "Partial: read a.txt twice; nothing else done." })], { limits: { maxSteps: 2 }, memory: () => ({ save: false, use: true }) }); // saving off: no notes step after the cut turn
     const result = await socrates.handle("Loop forever.");
     expect(result.kind === "answered" && result.parts[0]!.stop).toBe("steps");
     expect(model.requests).toHaveLength(3);

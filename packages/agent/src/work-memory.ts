@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { DecisionImage, StoredEvent } from "@socrates/contracts";
+import type { DecisionImage, EventRefs, StoredEvent } from "@socrates/contracts";
 import { DECIDER_INPUT_TOKENS, decisionTokens, decisionTextTokens } from "@socrates/providers";
 import { collapsedLine } from "./history";
 import { TURN_QUESTIONS } from "./gates";
 import { countTokens, truncateToTokens, truncateTailToTokens } from "@socrates/shared";
-import { quoteEvidence, type Evidence, type Goal, type LedgerStore, type Memory, type Task, type WorkMemoryEntry } from "@socrates/store";
-import { WORK_MEMORY_INDEX_MAX_TOKENS, WORK_TOPIC_MAX_CHARS } from "@socrates/tools";
+import { looksSecret, quoteEvidence, type Evidence, type Goal, type LedgerStore, type Memory, type Task, type WorkMemoryEntry } from "@socrates/store";
+import { JOT_MAX_CHARS, MID_WORK_JOTS, WORK_MEMORY_INDEX_MAX_TOKENS, WORK_TOPIC_MAX_CHARS } from "@socrates/tools";
 import type { MemorySettings } from "./memory";
-export { WORK_MEMORY_INDEX_MAX_TOKENS, resolveTopicRef, topicRef } from "@socrates/tools";
+export { JOT_MAX_CHARS, MID_WORK_JOTS, WORK_MEMORY_INDEX_MAX_TOKENS, resolveTopicRef, topicRef } from "@socrates/tools";
 
 /**
  * Work memory (agent-harness.md, "Work memory"): what was learned in a goal
@@ -36,6 +36,61 @@ export const WORK_AT = 0.4;
 export const WORK_FOLLOW_UP_MAX_STEPS = 8;
 /** Of the index budget, the task's own lines may take at most this much; the goal's take the rest. */
 export const WORK_MEMORY_TASK_SHARE_TOKENS = 600;
+
+/** A turn may jot this many lessons mid-work; past that the call is refused and the step after the turn files what there is. */
+export const JOTS_PER_TURN = 8;
+/** The jots shown in `<WORK_MEMORY>` until they are filed are held to this many tokens, newest first. */
+export const JOTS_SHOWN_TOKENS = 400;
+
+/** One lesson jotted mid-work, waiting to be filed: the turn that noted it and its words. */
+export interface Jot { turn: number; text: string }
+
+const JOTS_HEAD = "# Jotted mid-work\nLessons Socrates noted while working, waiting to be filed into a topic after the turn.\n";
+const jotLine = (jot: Jot) => `- (turn ${jot.turn}) ${jot.text}`;
+
+/** The jots waiting at a turn's level (its task's, or the goal's in General), oldest first. */
+export function pendingJots(store: LedgerStore, scope: Pick<WorkScope, "goalId" | "taskId">): Jot[] {
+  const text = store.workTopic(scope.goalId, scope.taskId, MID_WORK_JOTS)?.text ?? "";
+  return text.split("\n").flatMap((line) => {
+    const m = line.match(/^- \(turn (\d+)\) (.+)$/);
+    return m ? [{ turn: Number(m[1]), text: m[2]!.trim() }] : [];
+  });
+}
+
+function writeJots(store: LedgerStore, scope: Pick<WorkScope, "goalId" | "taskId">, refs: EventRefs, jots: Jot[]): void {
+  // Oldest lines go first when the topic is full: a full topic means several turns went unfiled.
+  let kept = jots;
+  while (kept.length > 1 && [...`${JOTS_HEAD}\n${kept.map(jotLine).join("\n")}`].length > WORK_TOPIC_MAX_CHARS) kept = kept.slice(1);
+  store.recordWorkMemoryWrite(refs, { level: scope.taskId ? "task" : "goal", goal_id: scope.goalId, task_id: scope.taskId, target: "topic", name: MID_WORK_JOTS, text: kept.length ? `${JOTS_HEAD}\n${kept.map(jotLine).join("\n")}` : null });
+}
+
+/**
+ * Jot one lesson mid-work (agent-harness.md, "Jots"): kept at once in the
+ * topic `mid-work-jots` of the turn's level, with the turn's refs, so a stop
+ * or a limit does not lose it and a redo takes it back. The same words are
+ * kept once. Throws with the reason when it is refused.
+ */
+export function jotMidWork(store: LedgerStore, scope: Pick<WorkScope, "goalId" | "taskId">, refs: EventRefs, turnNumber: number, words: string): { noted: boolean; pending: number } {
+  const text = words.replace(/\s+/g, " ").trim();
+  if (!text) throw new Error("The note is empty.");
+  if ([...text].length > JOT_MAX_CHARS) throw new Error(`The note is ${[...text].length} characters; the limit is ${JOT_MAX_CHARS}.`);
+  if (looksSecret(text)) throw new Error("That looks like a password, key or token; Socrates does not keep secrets in its notes.");
+  const jots = pendingJots(store, scope);
+  if (jots.some((j) => j.text.toLowerCase() === text.toLowerCase())) return { noted: false, pending: jots.length };
+  if (jots.filter((j) => j.turn === turnNumber).length >= JOTS_PER_TURN) throw new Error(`This turn has jotted ${JOTS_PER_TURN} notes already, the most a turn may; they are filed after the turn.`);
+  const next = [...jots, { turn: turnNumber, text }];
+  writeJots(store, scope, refs, next);
+  return { noted: true, pending: pendingJots(store, scope).length };
+}
+
+/** The step after a turn has filed these jots: they leave the topic, which goes once it is empty. Jots noted since stay. */
+export function clearJots(store: LedgerStore, scope: Pick<WorkScope, "goalId" | "taskId">, refs: EventRefs, filed: Jot[]): void {
+  if (!filed.length) return;
+  const gone = new Set(filed.map(jotLine));
+  const now = pendingJots(store, scope);
+  const left = now.filter((j) => !gone.has(jotLine(j)));
+  if (left.length !== now.length) writeJots(store, scope, refs, left);
+}
 
 /**
  * Whose memory a turn reads and writes: its goal's, and its task's. General
@@ -83,9 +138,23 @@ export function workMemoryBlock(store: LedgerStore, scope: WorkScope | null, set
   if (!scope || (settings && !settings.use)) return null;
   const taskIndex = scope.taskId ? store.workMemoryIndex(scope.goalId, scope.taskId) : null;
   const goalIndex = store.workMemoryIndex(scope.goalId, null);
-  if (!taskIndex?.text.trim() && !goalIndex?.text.trim()) return null;
+  const jots = pendingJots(store, scope);
+  if (!taskIndex?.text.trim() && !goalIndex?.text.trim() && !jots.length) return null;
   const parts: string[] = ["# WORK_MEMORY"];
   let left = WORK_MEMORY_INDEX_MAX_TOKENS - 80;
+  if (jots.length) {
+    // Lessons jotted in an earlier turn that no step has filed yet (a stopped turn, a limit): shown whole, newest first.
+    const lines: string[] = [];
+    let used = 0;
+    for (const jot of [...jots].reverse()) {
+      const cost = countTokens(jotLine(jot)) + 1;
+      if (used + cost > JOTS_SHOWN_TOKENS) break;
+      lines.push(jotLine(jot)); used += cost;
+    }
+    const more = jots.length - lines.length;
+    parts.push(`# JOTTED_MID_WORK\nLessons you noted while working here, not filed into a topic yet. Follow them.${more > 0 ? ` ${more} older: context_retrieve inspect topic:${scope.taskId ? `t${scope.taskNumber}` : "goal"}/${MID_WORK_JOTS}.` : ""}\n${quoteEvidence(lines.join("\n"))}`);
+    left -= used + 40;
+  }
   if (taskIndex?.text.trim()) {
     const shown = indexRecords(taskIndex, `t${scope.taskNumber}`, Math.min(WORK_MEMORY_TASK_SHARE_TOKENS, left));
     parts.push(`# THIS_TASK (t${scope.taskNumber})`, ...shown.records);
@@ -155,12 +224,15 @@ export function workFallbackState(input: WorkDecisionInput): string {
  * work is worth recording (docs/memory.md, M3b): zero cost on every other
  * turn. The step has only the `work_memory` tool and `context_retrieve`.
  */
-export function workMemorySkill(turnNumber: number, general = false, saved: { handle: string; text: string; undone: boolean }[] = []): string {
+export function workMemorySkill(turnNumber: number, general = false, saved: { handle: string; text: string; undone: boolean }[] = [], jots: Jot[] = []): string {
   const where = general
     ? "This is the General conversation: it keeps one memory for every day, so write at level goal and name topics by subject (devices, travel)."
     : "Write at level task first: what this task learned. Write at level goal what applies beyond this task, such as a lesson another task of this goal already holds (work_memory read lists their topics); then remove this task's copy with remove_topic.";
   const already = saved.length
     ? `\n\nAlready saved this turn as user memory, with the answer; never record these again, in any words (the user undid the ones marked so: do not keep them at all):\n${saved.map((m) => `- ${m.handle}${m.undone ? " (undone by the user)" : ""}: ${JSON.stringify(m.text)}`).join("\n")}`
+    : "";
+  const jotted = jots.length
+    ? `\n\nJotted mid-work with memory_note, by you (topic ${MID_WORK_JOTS}):\n${jots.map(jotLine).join("\n")}\nJudge each by step 1. File one that holds into the topic it belongs to, rewriting a topic that covers its subject or writing a new one; leave out one that only restates what the files say plainly, that a topic already says, or that later work proved wrong. Never write or remove ${MID_WORK_JOTS} yourself: Socrates clears these lines when you finish.`
     : "";
   return `<WORK_MEMORY_SKILL>
 Your answer is saved. Assess whether the completed work established a reusable lesson; record only what a later turn should know. A classifier bypass is not a positive decision: retrieve missing evidence before saving; if you cannot verify a lesson, save nothing. Socrates keeps these notes outside the user's folders: write them only with the work_memory tool, and do not repeat your answer.
@@ -169,7 +241,7 @@ Your answer is saved. Assess whether the completed work established a reusable l
 2. Where. ${where}
 3. Topic: one per procedure or lesson, a short kebab-case name. work_memory read first: if a topic already covers it, read it and rewrite it with write_topic, do not add a second one. Write a title line; "Steps" (numbered, imperative, naming the files and commands); "Pitfalls" (symptom → fix) when there are any; "Evidence: turns N, M" (this turn is turn ${turnNumber}; add the earlier turns it came from). At most about 300 words (${WORK_TOPIC_MAX_CHARS} characters). Refer to the user as "the user", with pronouns only as they stated or plainly showed, never from a name.
 4. Index: write_index with that level's whole index, one line per topic, newest first: "- <what to do, in a few words> → topic <name> · turns N, M". Keep it under about 40 lines; when it is full, merge related lines or drop the stalest before adding one. No steps in the index.
-5. Finish with one short sentence naming the topics you wrote.${already}
+5. Finish with one short sentence naming the topics you wrote.${already}${jotted}
 </WORK_MEMORY_SKILL>`;
 }
 
@@ -204,22 +276,30 @@ ${kept}${gone.length ? `\n\nThe user removed these; do not save them again, in a
 </USER_MEMORY_SKILL>`;
 }
 
+/** How the guide names the limit that ended a turn early. */
+const CUT_WORDS = { steps: "step", time: "time", tokens: "token", context: "context" } as const;
+
 /**
  * The whole guide of the step after a turn: the three levels of memory and
  * where each thing goes, then the notes' guide and the user's. One step
  * files everything, so a project rule is never written as a note and a
  * how-to never as a rule.
  */
-export function memoryStepSkill(input: { turnNumber: number; general: boolean; remembered: Parameters<typeof userMemorySkill>[0]; savedThisTurn: { handle: string; text: string; undone: boolean }[]; removed?: string[] }): string {
+export function memoryStepSkill(input: { turnNumber: number; general: boolean; remembered: Parameters<typeof userMemorySkill>[0]; savedThisTurn: { handle: string; text: string; undone: boolean }[]; removed?: string[]; jots?: Jot[]; cut?: "steps" | "time" | "tokens" | "context" | null }): string {
+  // A turn its limit ended: the work is unfinished, so only what it had already proved may be kept.
+  const cut = input.cut
+    ? `\nThis turn was cut short by its ${CUT_WORDS[input.cut]} limit, before the work was finished. Keep only what the work had already proved by then: a pitfall and the fix that worked, a command that passed, where something lives. Never the unfinished part as if it were done, and no procedure whose checks did not pass. If nothing was proved, reply "Nothing to record." and stop.`
+    : "";
   return [
     `<MEMORY_LEVELS>
 Memory has three levels, and each thing worth keeping goes in exactly one:
 1. Who the user is, everywhere: user_memory, scope user.
 2. How the user likes to work, in every project: user_memory, scope user.
 3. This project only: a rule the user wants followed here is user_memory scope goal; how the work is done here (a procedure, a lesson, a decision of the work) is a work_memory note.
-Most turns leave nothing to keep. Then reply "Nothing to record." and stop.
+${input.jots?.length ? 'You jotted lessons mid-work in this task (listed below): judge them and file the ones that hold. If nothing holds, reply "Nothing to record." and stop.' : 'Most turns leave nothing to keep. Then reply "Nothing to record." and stop.'}
+${cut}
 </MEMORY_LEVELS>`,
-    workMemorySkill(input.turnNumber, input.general, input.savedThisTurn),
+    workMemorySkill(input.turnNumber, input.general, input.savedThisTurn, input.jots ?? []),
     userMemorySkill(input.remembered, input.savedThisTurn, false, input.general, input.removed ?? []),
   ].join("\n\n");
 }

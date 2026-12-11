@@ -56,6 +56,19 @@ describe("tool calls in plain words", () => {
     expect(words("capability_control", { action: "activate", ref: "c2" })).toBe("Turned on c2");
     expect(describeCall("playwright.browser_navigate", { url: "http://localhost:5173" })).toMatchObject({ kind: "other", verb: "Used", target: "playwright.browser_navigate", detail: "http://localhost:5173" });
   });
+
+  it("says what Socrates kept: a lesson jotted mid-work, and the notes and memories of the step after a turn", () => {
+    expect(describeCall("memory_note", { text: "The button variants live in ui/button.tsx." })).toMatchObject({ kind: "note", verb: "Noted for this project", detail: "The button variants live in ui/button.tsx." });
+    expect(words("work_memory", { action: "write_topic", level: "task", topic: "buttons", text: "Buttons" })).toBe("Saved a project note buttons for this task");
+    expect(words("work_memory", { action: "write_topic", level: "goal", topic: "release", text: "Release" })).toBe("Saved a project note release for the whole project");
+    expect(words("work_memory", { action: "remove_topic", level: "task", topic: "buttons" })).toBe("Removed a project note buttons from this task");
+    expect(describeCall("work_memory", { action: "write_index", level: "task", text: "- x" })).toMatchObject({ kind: "note", verb: "Updated the list of project notes" });
+    // Reading the notes is looking back, not keeping.
+    expect(describeCall("work_memory", { action: "read" })).toMatchObject({ kind: "memory", verb: "Read the project notes" });
+    expect(describeCall("user_memory", { save: [{ kind: "about", scope: "user", text: "The user lives in Vienna." }, { kind: "preference", scope: "user", text: "Short answers." }] })).toMatchObject({ kind: "note", verb: "Remembered", detail: "The user lives in Vienna. and 1 more" });
+    expect(describeResult("memory_note", ok({ noted: true, pending: 1 }))).toMatchObject({ summary: "kept", preview: "" });
+    expect(describeResult("memory_note", ok({ noted: false, note: "Already noted.", pending: 1 })).summary).toBe("already noted");
+  });
 });
 
 describe("tool results in plain words", () => {

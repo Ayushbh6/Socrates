@@ -21,6 +21,7 @@ import { readTool } from "./tools/read";
 import { globTool, grepTool } from "./tools/search";
 import { terminalControlTool, terminalTool } from "./tools/terminal";
 import { workMemoryTool } from "./tools/work-memory";
+import { memoryNoteTool } from "./tools/memory-note";
 import { userMemoryTool } from "./tools/user-memory";
 import type { ResolvedPath, WorkspaceRoot } from "./workspace";
 
@@ -86,7 +87,7 @@ export interface ToolCallResult {
  * file mutations. Invalid calls have no side effects beyond their own record.
  */
 export class ToolRunner {
-  /** The ten permanent tools, in their fixed order. */
+  /** The eleven permanent tools, in their fixed order. */
   readonly definitions: ToolDefinition[];
   private readonly handlers: Map<string, ToolHandler>;
   private readonly terminalManager: TerminalManager;
@@ -109,6 +110,7 @@ export class ToolRunner {
       terminalTool,
       terminalControlTool,
       contextRetrieveTool,
+      memoryNoteTool,
       capabilitySearchTool,
       capabilityControlTool(this.capabilities),
     ] as ToolHandler[];

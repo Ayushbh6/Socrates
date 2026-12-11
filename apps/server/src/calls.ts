@@ -7,7 +7,8 @@
 
 import { homedir } from "node:os";
 
-export type CallKind = "read" | "search" | "edit" | "terminal" | "memory" | "capability" | "other";
+/** `note`: something Socrates kept for later (a jot mid-work, a project note, a memory about the user); `memory`: looking back. */
+export type CallKind = "read" | "search" | "edit" | "terminal" | "memory" | "note" | "capability" | "other";
 
 /** One call: `${verb} ${target} ${detail}` once done, `${active} …` while it runs. */
 export interface CallView {
@@ -181,6 +182,20 @@ function describeKind(tool: string, input: unknown, commandOf: (outputId: string
       if (i.action === "memory") return q ? view("memory", "Recalled what it remembers about", "Recalling what it remembers about", cut(q, TARGET_CHARS)) : view("memory", "Recalled what it remembers", "Recalling what it remembers", "");
       return view("memory", i.action === "inspect" ? "Looked back at" : "Looked back for", i.action === "inspect" ? "Looking back at" : "Looking back for", cut(q, TARGET_CHARS));
     }
+    case "memory_note":
+      return view("note", "Noted for this project", "Noting for this project", "", cut(firstLine(str(i.text)), TARGET_CHARS));
+    // The step after a turn (work memory): its own tools, in words.
+    case "work_memory": {
+      const where = i.level === "goal" ? "the whole project" : i.level === "task" ? "this task" : "";
+      if (i.action === "write_topic") return view("note", "Saved a project note", "Saving a project note", str(i.topic), where ? `for ${where}` : null);
+      if (i.action === "remove_topic") return view("note", "Removed a project note", "Removing a project note", str(i.topic), where ? `from ${where}` : null);
+      if (i.action === "write_index") return view("note", "Updated the list of project notes", "Updating the list of project notes", "", where ? `of ${where}` : null);
+      return view("memory", "Read the project notes", "Reading the project notes", str(i.topic));
+    }
+    case "user_memory": {
+      const saves = Array.isArray(i.save) ? (i.save as { text?: unknown }[]) : [];
+      return view("note", "Remembered", "Remembering", "", saves.length ? cut(firstLine(str(saves[0]!.text)), TARGET_CHARS) + (saves.length > 1 ? ` and ${saves.length - 1} more` : "") : null);
+    }
     case "capability_search":
       return view("capability", "Looked for a capability for", "Looking for a capability for", cut(str(i.query), TARGET_CHARS));
     case "capability_control":
@@ -299,6 +314,8 @@ export function describeResult(
       const found = r.memories as { ref?: string; text?: string }[];
       return { ...base, summary: found.length ? plural(found.length, "memory", "memories") : "nothing remembered", ...head(found.map((m) => `${m.ref ?? ""}: ${m.text ?? ""}`).join("\n")) };
     }
+    case "memory_note":
+      return { ...base, summary: r.noted === false ? "already noted" : "kept" };
     case "capability_control":
       // The call names a ref ("c3"); the result names what it was.
       return { ...base, ...head(p.content), ...(typeof r.name === "string" && r.name ? { target: r.name } : {}) };

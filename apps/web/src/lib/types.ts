@@ -253,7 +253,7 @@ export interface Folders {
 
 /** A tool call in plain words (architecture/server.md, "Live activity"). */
 export interface CallView {
-  kind: "read" | "search" | "edit" | "terminal" | "memory" | "capability" | "other";
+  kind: "read" | "search" | "edit" | "terminal" | "memory" | "note" | "capability" | "other";
   /** The tool's own name ("read", "grep", "terminal_control"…); older servers leave it out. */
   tool?: string;
   verb: string;
@@ -298,6 +298,8 @@ export type ActivityBody =
   | { kind: "redone"; turnId: string; to: Place }
   /** Memory changed in this turn: saved by its answer, or changed later on the Memory page. */
   | { kind: "memory"; turnId: string; change: "saved" | "edited" | "forgotten"; memory: { handle: string; number: number; text: string; kind: MemoryKind; everywhere: boolean } }
+  /** The turn's step after the answer wrote or removed one of the project's notes. */
+  | { kind: "note"; turnId: string; change: "saved" | "removed"; note: { level: "task" | "goal"; name: string; title: string } }
   | { kind: "question"; turnId: string; text: string; clarification?: ClarificationView }
   | { kind: "clarification_changed"; turnId: string; clarification: ClarificationView }
   | { kind: "step"; turnId: string; text: string; thinking?: string | null; thinkingTruncated?: boolean }

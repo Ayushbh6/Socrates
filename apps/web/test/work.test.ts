@@ -54,6 +54,9 @@ describe("the work behind an answer", () => {
     expect(callCounts([CALLS.read!, CALLS.read!, CALLS.read2!, CALLS.test!, CALLS.enter!, CALLS.edit!].map(ok))).toEqual(["Read 2 files", "Ran 1 command", "Edited 1 file"]);
     expect(callCounts([CALLS.enter!, call("terminal", "Waited for", "configure")].map(ok))).toEqual(["Worked in 2 terminals"]);
     expect(callCounts([call("search", "Searched for", "x")].map(ok))).toEqual(["Searched once"]);
+    // A lesson jotted mid-work, and the notes filed after the answer, count as saving.
+    expect(callCounts([CALLS.read!, call("note", "Noted for this project", "")].map(ok))).toEqual(["Read 1 file", "Saved to memory once"]);
+    expect(callCounts([call("note", "Saved a project note", "buttons"), call("note", "Updated the list of project notes", "")].map(ok))).toEqual(["Saved to memory 2 times"]);
   });
 
   it("never counts a failed call as done, and puts every failure, of any kind, in one last part", () => {

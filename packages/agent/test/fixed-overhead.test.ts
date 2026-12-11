@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_SYSTEM_PROMPT } from "../src";
 
 /**
- * Every request of the working agent carries the system prompt and the ten
+ * Every request of the working agent carries the system prompt and the eleven
  * tool definitions (agent-harness.md, "Prompt caching"). They were trimmed
  * from 7,415 to about 5,400 tokens on 2026-10-10; these budgets keep them
  * from growing back unnoticed. Raise one only on purpose, with the reason.
@@ -14,8 +14,12 @@ import { AGENT_SYSTEM_PROMPT } from "../src";
  * - system 2,250 → 2,400 (2026-10-10): `<WORK_MEMORY>`, how to read the project's
  *   notes (the always-on half of work memory; the writing guide is attached only
  *   after verified work), about 100 tokens.
+ * - tools 3,500 → 3,620 (2026-12-11, trial log entry 119; the user's yes on
+ *   2026-12-11): `memory_note`, the eleventh tool, which jots a lesson for the
+ *   project's notes mid-work, about 110 tokens. The other tools' wording was
+ *   left as tested rather than trimmed to make room.
  */
-const BUDGET = { system: 2_400, tools: 3_500 };
+const BUDGET = { system: 2_400, tools: 3_620 };
 
 describe("the fixed part of every request", () => {
   it("stays within its token budget", () => {

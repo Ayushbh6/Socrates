@@ -171,7 +171,7 @@ describe("PR4 capability lifecycle closure", () => {
       refreshSignal = options?.signal;
       return new Promise<LoadedMcpTool>(() => {}); // provider ignores cancellation
     };
-    const { socrates, model } = w.socrates([continueTask()], [{ toolCalls: [call("capability_control", { action: "activate", ref: "c1" })] }, final()], { catalog: c, limits: { maxWallMs: 100, finalizationMs: 1000 } });
+    const { socrates, model } = w.socrates([continueTask()], [{ toolCalls: [call("capability_control", { action: "activate", ref: "c1" })] }, final()], { catalog: c, limits: { maxWallMs: 100, finalizationMs: 1000 }, memory: () => ({ save: false, use: true }) }); // saving off: no notes step after the cut turn, this counts the turn's own requests
     const result = await socrates.handle("Use tracker.ticket_get.");
     expect(result.kind).toBe("answered");
     if (result.kind === "answered") expect(result.parts[0]!.stop).toBe("time");
@@ -200,7 +200,7 @@ it("includes capability setup in the turn's wall-time limit", async () => {
   const first = w.socrates([continueTask()], [{ toolCalls: [call("capability_control", { action: "activate", ref: "c1" })] }, final()], { catalog: c });
   await first.socrates.handle("Use tracker.ticket_get.");
   c.loadMcpTool = async () => new Promise<LoadedMcpTool>(() => {});
-  const next = w.socrates([continueTask()], [final()], { catalog: c, limits: { maxWallMs: 100, finalizationMs: 1000 } });
+  const next = w.socrates([continueTask()], [final()], { catalog: c, limits: { maxWallMs: 100, finalizationMs: 1000 }, memory: () => ({ save: false, use: true }) }); // saving off: no notes step after the cut turn
   const result = await next.socrates.handle("Continue.", { signal: controller.signal });
   expect(controller.signal.aborted).toBe(false);
   expect(next.model.requests).toHaveLength(1);
@@ -220,7 +220,7 @@ it("removes a deactivated Skill body even when its instructions contain example 
 it("does not reuse a cached Skill when the next turn times out before revalidation", async () => {
   const w = await world(); const c = catalog(); let timeout = false;
   Object.assign(c, { refresh: async () => { if (timeout) await new Promise<void>(() => {}); } });
-  const { socrates, model } = w.socrates([continueTask(), continueTask()], [{ toolCalls: [call("capability_control", { action: "activate", ref: "c1" })] }, final(), final()], { catalog: c, limits: { maxWallMs: 100, finalizationMs: 1000 } });
+  const { socrates, model } = w.socrates([continueTask(), continueTask()], [{ toolCalls: [call("capability_control", { action: "activate", ref: "c1" })] }, final(), final()], { catalog: c, limits: { maxWallMs: 100, finalizationMs: 1000 }, memory: () => ({ save: false, use: true }) }); // saving off: no notes step after the cut turn
   await socrates.handle("Use release-notes."); timeout = true;
   const result = await socrates.handle("Continue.");
   expect(requestText(model.requests.at(-1)!)).not.toContain(INSTRUCTIONS);

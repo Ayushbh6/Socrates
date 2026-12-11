@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MAX_MEMORY_SAVES, MemorySave } from "./agent";
 
 /**
- * Inputs of the ten permanent working-agent tools (agent-harness.md, "The
+ * Inputs of the eleven permanent working-agent tools (agent-harness.md, "The
  * permanent tool surface"). These schemas are structural; workspace access,
  * selector resolution, and every other contextual rule is enforced by the
  * tool runner and the individual handlers.
@@ -200,6 +200,16 @@ export const UserMemoryInput = z.strictObject({
   save: z.array(MemorySave).min(1).max(MAX_MEMORY_SAVES).describe("One sentence each; scope user: true in every project; goal: a rule for this project only."),
 });
 export type UserMemoryInput = z.infer<typeof UserMemoryInput>;
+
+/**
+ * The tool that jots one lesson for the project's notes the moment it is
+ * learned, mid-work (agent-harness.md, "Work memory", "Jots"). The jot is
+ * saved at once; the step after the turn files it into a topic.
+ */
+export const MemoryNoteInput = z.strictObject({
+  text: z.string().min(1).max(2_000),
+});
+export type MemoryNoteInput = z.infer<typeof MemoryNoteInput>;
 
 export const CapabilitySearchInput = z.strictObject({
   query: z.string().min(1).max(500),

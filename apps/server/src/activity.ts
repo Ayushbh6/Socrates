@@ -1,5 +1,6 @@
 import type { EventPayloads, MemoryKind, StoredEvent, TurnStop } from "@socrates/contracts";
 import { callLine } from "@socrates/retrieval";
+import { MID_WORK_JOTS } from "@socrates/tools";
 import type { Clarification, LedgerStore } from "@socrates/store";
 import { type AttachmentView, viewOf } from "./attachments";
 import { type CallView, type ResultView, describeCall, describeResult } from "./calls";
@@ -17,6 +18,8 @@ export type ActivityBody =
   | { kind: "redone"; turnId: string; to: Place }
   /** Memory changed in this turn: saved by its answer, or changed later from the Memory page (on the entry's source turn). */
   | { kind: "memory"; turnId: string; change: "saved" | "edited" | "forgotten"; memory: { handle: string; number: number; text: string; kind: MemoryKind; everywhere: boolean } }
+  /** The turn's step after the answer wrote (or removed) one of the project's notes: shown under the answer. */
+  | { kind: "note"; turnId: string; change: "saved" | "removed"; note: { level: "task" | "goal"; name: string; title: string } }
   | { kind: "question"; turnId: string; text: string; clarification?: Clarification }
   | { kind: "clarification_changed"; turnId: string; clarification: Clarification }
   /** `text`: narration before tool calls, or "" when the step only thought; `thinking`: the model's readable thinking, or null. */
@@ -105,6 +108,13 @@ export function activityOf(store: LedgerStore, event: StoredEvent): Activity | n
       if (!turn || !memory) return null;
       const change = event.type === "memory_saved" ? "saved" : event.type === "memory_edited" ? "edited" : "forgotten";
       return { ...base, kind: "memory", turnId: turn.id, change, memory: { handle: memory.handle, number: memory.number, text: p.text ?? memory.text, kind: p.kind ?? memory.kind, everywhere: !memory.goalId } };
+    }
+    case "work_memory_written": {
+      // Notes Socrates wrote for this turn; the jots waiting to be filed and the user's own removals are not announced.
+      const p = event.payload as EventPayloads["work_memory_written"];
+      if (!turn || !p.level || p.target !== "topic" || !p.name || p.name === MID_WORK_JOTS || p.by === "user") return null;
+      const first = (p.text ?? "").split("\n").find((line) => line.trim())?.replace(/^#+\s*/, "").trim();
+      return { ...base, kind: "note", turnId: turn.id, change: p.text === null ? "removed" : "saved", note: { level: p.level, name: p.name, title: (first || p.name.replace(/-/g, " ")).slice(0, 120) } };
     }
     case "agent_message": {
       const p = event.payload as EventPayloads["agent_message"];

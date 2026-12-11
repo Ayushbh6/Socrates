@@ -8,7 +8,7 @@ import { AGENT_SYSTEM_PROMPT, type ContextBudgets, renderRecord, validateSummary
 import { continueTask, exchange, general } from "../../router/test/helpers";
 import { call, contextText, final, type World, world } from "./helpers";
 
-/** System prompt plus the ten tool schemas: the part of every request compaction never touches. */
+/** System prompt plus the eleven tool schemas: the part of every request compaction never touches. */
 const BASE = (() => {
   const store = LedgerStore.open({ path: ":memory:" });
   const runner = new ToolRunner({ store, timeZone: "UTC", approve: async () => true });

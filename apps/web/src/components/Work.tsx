@@ -1,4 +1,4 @@
-import { AlertTriangle, Brain, Check, ChevronRight, CornerDownRight, FilePen, FileText, History, LoaderCircle, Puzzle, Search, ShieldCheck, ShieldX, SquareTerminal, Wrench, X } from "lucide-react";
+import { AlertTriangle, Brain, Check, ChevronRight, CornerDownRight, FilePen, FileText, History, LoaderCircle, NotebookPen, Puzzle, Search, ShieldCheck, ShieldX, SquareTerminal, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -154,7 +154,7 @@ function SegmentView({ segment, newest, now }: { segment: Segment; newest: boole
   }
 }
 
-const ICONS: Record<CallView["kind"], typeof FileText> = { read: FileText, search: Search, edit: FilePen, terminal: SquareTerminal, memory: History, capability: Puzzle, other: Wrench };
+const ICONS: Record<CallView["kind"], typeof FileText> = { read: FileText, search: Search, edit: FilePen, terminal: SquareTerminal, memory: History, note: NotebookPen, capability: Puzzle, other: Wrench };
 
 /** Everything between two lines of narration: one line that opens to each thought and call, open while it is the newest. */
 function Group({ items, newest, now }: { items: WorkItem[]; newest: boolean; now: number }) {

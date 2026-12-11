@@ -20,6 +20,14 @@ export const WORK_TOPIC_MAX_CHARS = 3_000;
 export const WORK_MEMORY_INDEX_MAX_TOKENS = 1_500;
 export const WORK_MEMORY_INDEX_MAX_LINES = 60;
 const INDEX_LINE_MAX_CHARS = 200;
+/**
+ * The topic that holds what the agent jotted mid-work until the step after
+ * the turn files it (agent-harness.md, "Jots"). Socrates writes and clears
+ * it itself: the work_memory tool refuses it.
+ */
+export const MID_WORK_JOTS = "mid-work-jots";
+/** One jot: a lesson in one or two sentences. */
+export const JOT_MAX_CHARS = 300;
 /** How an index line names its topic: "→ topic store-schema". */
 export const INDEX_TOPIC = /→ topic ([a-z0-9][a-z0-9-]*)/g;
 
@@ -61,8 +69,9 @@ function owner(taskId: string | null, level: Level): string | null {
   return taskId;
 }
 
-function topicName(name: string): string {
+function topicName(name: string, writing = false): string {
   const topic = name.trim();
+  if (writing && topic === MID_WORK_JOTS) throw new ToolError("reserved_topic", `${MID_WORK_JOTS} holds what was jotted mid-work; Socrates clears it when this step ends.`, "File each jot into a topic with a name of its own.");
   if (!WORK_TOPIC_NAME.test(topic)) throw new ToolError("invalid_topic", `${JSON.stringify(name)} is not a topic name.`, "Use a short kebab-case name of lower-case letters, digits and dashes, such as store-schema.");
   return topic;
 }
@@ -116,7 +125,7 @@ export const workMemoryTool: ToolHandler<WorkMemoryInput> = {
     }
     const id = owner(taskId, input.level);
     if (input.action === "write_topic") {
-      const name = topicName(input.topic);
+      const name = topicName(input.topic, true);
       const text = input.text.trim();
       if ([...text].length > WORK_TOPIC_MAX_CHARS) throw new ToolError("topic_too_long", `The topic is ${[...text].length} characters; the limit is ${WORK_TOPIC_MAX_CHARS}.`, "Keep the steps and pitfalls; drop what the code or README already says.");
       write(input.level, "topic", name, text);
@@ -124,7 +133,7 @@ export const workMemoryTool: ToolHandler<WorkMemoryInput> = {
       return { content: json(result), result };
     }
     if (input.action === "remove_topic") {
-      const name = topicName(input.topic);
+      const name = topicName(input.topic, true);
       if (!store.workTopic(goalId, id, name)) throw new ToolError("topic_not_found", `There is no topic ${name} at level ${input.level}.`, "read lists the topics of each level.");
       const index = store.workMemoryIndex(goalId, id)?.text ?? "";
       if ([...index.matchAll(INDEX_TOPIC)].some((m) => m[1] === name)) throw new ToolError("topic_in_index", `The ${input.level}'s index still names ${name}.`, "write_index without its line first, then remove it.");
