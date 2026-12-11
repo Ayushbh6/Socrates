@@ -27,13 +27,14 @@ const SELECTOR_IN_PROSE = /(`?)(?<![\w/.-])g(\d+)(?:\/t(\d+)(?:\/e\d+)?|\s?[-–
 const SELECTOR_ARRIVING = /`?(?<![\w/.-])g\d+(?:\/(?:t\d*(?:\/(?:e\d*)?)?)?|\s?[-–]\s?(?:g\d*)?)?$/;
 const FENCED_CODE = /(```[\s\S]*?(?:```|$))/;
 /** One selector in a list of them, and what joins a list. */
-const LISTED = String.raw`g\d+(?:\/t\d+)?(?:\s?[-–]\s?g\d+)?`;
+const LISTED = String.raw`g\d+(?:\/t\d+)?(?:\s?[-–]\s?g\d+)?(?![\w/])`;
 const JOINS = String.raw`(?:\s*(?:,|and|or|&|\/))+\s*`;
 /**
  * A goal's selector alone is two ordinary characters (a chess square, a machine
  * type), so it is taken for a goal only where the words around it say so: in
  * brackets by itself or in a list of selectors, after "goal" or "goals", after
- * "belongs to", "part of", "under", "inside" or "within", or before "goal".
+ * "belongs to", "part of", "under", "inside" or "within", before "goal" or
+ * "note", or in a list beside a task's selector.
  */
 const GOAL_BEFORE = [
   new RegExp(String.raw`[(\[]\s*(?:${LISTED}${JOINS})*$`),
@@ -41,7 +42,9 @@ const GOAL_BEFORE = [
   /\b(?:belong(?:s|ed|ing)? to|part of|under|inside|within)\s+$/i,
 ];
 const BRACKET_AFTER = new RegExp(String.raw`^\s*(?:${JOINS}${LISTED}\s*)*[)\]]`);
-const GOAL_AFTER = /^\s+goals?\b/i;
+const GOAL_AFTER = /^\s+(?:goals?|notes?)\b/i;
+const LISTED_BEFORE = new RegExp(String.raw`(?:${LISTED}${JOINS})+$`);
+const LISTED_AFTER = new RegExp(String.raw`^(?:${JOINS}${LISTED})+`);
 
 type Titles = Pick<LedgerStore, "getGoalByNumber" | "getTaskByNumber">;
 
@@ -75,7 +78,8 @@ function rewrite(store: Titles, text: string, arriving: boolean): string {
       const task = store.getTaskByNumber(goal.id, Number(t));
       return task ? `“${task.title}”` : whole;
     }
-    if (!tick && !GOAL_AFTER.test(after) && !GOAL_BEFORE.some((cue, n) => cue.test(before) && (n > 0 || BRACKET_AFTER.test(after)))) return whole;
+    const beside = `${LISTED_BEFORE.exec(before)?.[0] ?? ""}${LISTED_AFTER.exec(after)?.[0] ?? ""}`;
+    if (!tick && !beside.includes("/t") && !GOAL_AFTER.test(after) && !GOAL_BEFORE.some((cue, n) => cue.test(before) && (n > 0 || BRACKET_AFTER.test(after)))) return whole;
     if (to === undefined) return `“${goal.title}”`;
     const end = store.getGoalByNumber(Number(to));
     return end ? `“${goal.title}” to “${end.title}”` : whole;
