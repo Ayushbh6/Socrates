@@ -434,6 +434,10 @@ Three kinds of entry: what was asked, what was changed, and what Socrates sugges
 
 125. **Socrates 2.0.10 (2026-12-11).** **Asked:** the standing go-ahead to merge, release and restart, npm publish when the user is back. Every package is versioned `2.0.10` (entry 124), tagged `v2.0.10` and released on GitHub without the latest mark; `@socrates-ai/cli` 2.0.10 waits for the user's npm approval.
 
+126. **A goal's selector alone stays inside too (2026-12-11).** **Asked:** entry 124's check on a copy of the real data found goal selectors with no task still showing in older text ("The Socrates goal note (g4) was last updated on 5 Nov", "the resume track … (g2)", "goals g1-g4" in two General notes): "yeah clean those too from now on". **Done:** `withoutSelectors` now names a goal by its title too, but only where the words around its selector say it is a goal, because `g4` alone is also a chess square or a machine type: in brackets by itself or in a list of selectors, in backticks by itself, after "goal" or "goals", after "belongs to", "part of", "under", "inside" or "within", before "goal" or "note", or in a list beside a task's selector (the last two after a second look at the copy of the real data, where one General note still said "inspect of g2, g4, …" and "per g4 note"). A run (`g1-g4`) reads as the first title "to" the last. Part of a longer name (`g5.xlarge`, `g1/t1-old`) and a code span that holds more than the selector stay as written, for task selectors as well (before, a task selector inside a longer code span was replaced). A draft holds back a run it has only begun. The prompt rule now names the goal and task forms apart, "(gN, tN, e12, m4, hc-N)", which fills the system prompt's budget exactly (2,400 of 2,400 tokens). **Checks:** typecheck, the tests (1 new, 2 extended) and the web build pass. **Not rewritten, still:** a `g4` with none of those words around it, bare `t5`, `e12` and `m4`, and the exact input of Socrates' own tool calls in the work list (`context_retrieve {"ref":"g1/t1"}`), which is shown as called.
+
+127. **Socrates 2.0.11 (2026-12-11).** **Asked:** fold entry 126 into the release before the npm publish. Every package is versioned `2.0.11` (entries 124 and 126), tagged `v2.0.11` and released on GitHub without the latest mark; `2.0.10` was tagged and released on GitHub but never published to npm. `@socrates-ai/cli` 2.0.11 waits for the user's npm approval.
+
 ## Suggested
 
 From the mid-work notes (entry 119):
@@ -443,7 +447,8 @@ From the mid-work notes (entry 119):
 
 From selectors staying inside (entry 124):
 
-- **A bare `g4`, `t5`, `e12` or `m4` in an answer is left to the prompt rule**: the net rewrites only `gN/tN`, because the bare forms are ordinary text elsewhere. If they show up in real answers, evidence handles could become links to the call they name.
+- **A bare `t5`, `e12` or `m4` in an answer, and a `g4` with no word around it that marks it as a goal, are left to the prompt rule** (entry 126 covers the marked forms). If they show up in real answers, evidence handles could become links to the call they name.
+- **Tool calls in the work list show their exact input**, selectors included (`context_retrieve {"ref":"g1/t1"}`). A plain-words line for `context_retrieve` ("Looked back at <task title>") would hide those too.
 - **Measure the rule on live models** (a lane asked about main's work, 3 runs on each model) before trusting it without the net.
 - **Settings > Memory shows notes and memories as saved**, selectors included.
 

@@ -267,7 +267,7 @@ The agent suppresses callbacks from cancelled, failed or finished model requests
 
 ## Live activity
 
-The agent's own words reach the pages with task titles in place of any `gN/tN` selector it let slip (`withoutSelectors`; `agent-harness.md`, "Selectors stay inside"): the `answer` and `step` activities (narration and thinking), a stopped turn's `partial`, every `draft` except a tool's output, the `answer` of a history part, and the `note` of each goal and task in `GET /api/goals`. The saved records are unchanged, and Inspect shows them as saved.
+The agent's own words reach the pages with titles in place of any task or goal selector it let slip (`g4/t5`, `(g4)`) (`withoutSelectors`; `agent-harness.md`, "Selectors stay inside"): the `answer` and `step` activities (narration and thinking), a stopped turn's `partial`, every `draft` except a tool's output, the `answer` of a history part, and the `note` of each goal and task in `GET /api/goals`. The saved records are unchanged, and Inspect shows them as saved.
 
 Every event is shown to the pages once it is saved (after its transaction commits), as one compact activity with the event's `seq`, time, and conversation (`main` or a lane id; a turn's activities belong to the conversation it runs in now):
 

@@ -17,36 +17,72 @@ export function parseTaskSelector(value: string): { goal: number; task: number }
   return m ? { goal: Number(m[1]), task: Number(m[2]) } : null;
 }
 
-/** A task selector inside prose, alone or in backticks, with an evidence handle after it or not; never part of a path or a longer word. */
-const SELECTOR_IN_PROSE = /(`?)(?<![\w/.-])g(\d+)\/t(\d+)(?:\/e\d+)?(?![\w/-])\1/g;
+/**
+ * A selector inside prose: a task's (`g4/t5`, with an evidence handle after it
+ * or not), a goal's (`g4`) or a run of goals (`g1-g4`); alone or in backticks,
+ * never part of a path or a longer word.
+ */
+const SELECTOR_IN_PROSE = /(`?)(?<![\w/.-])g(\d+)(?:\/t(\d+)(?:\/e\d+)?|\s?[-–]\s?g(\d+))?(?![\w/])\1/g;
 /** The start of a selector at the very end of text that is still arriving. */
-const SELECTOR_ARRIVING = /`?(?<![\w/.-])g\d+(?:\/(?:t\d*(?:\/(?:e\d*)?)?)?)?$/;
+const SELECTOR_ARRIVING = /`?(?<![\w/.-])g\d+(?:\/(?:t\d*(?:\/(?:e\d*)?)?)?|\s?[-–]\s?(?:g\d*)?)?$/;
 const FENCED_CODE = /(```[\s\S]*?(?:```|$))/;
+/** One selector in a list of them, and what joins a list. */
+const LISTED = String.raw`g\d+(?:\/t\d+)?(?:\s?[-–]\s?g\d+)?(?![\w/])`;
+const JOINS = String.raw`(?:\s*(?:,|and|or|&|\/))+\s*`;
+/**
+ * A goal's selector alone is two ordinary characters (a chess square, a machine
+ * type), so it is taken for a goal only where the words around it say so: in
+ * brackets by itself or in a list of selectors, after "goal" or "goals", after
+ * "belongs to", "part of", "under", "inside" or "within", before "goal" or
+ * "note", or in a list beside a task's selector.
+ */
+const GOAL_BEFORE = [
+  new RegExp(String.raw`[(\[]\s*(?:${LISTED}${JOINS})*$`),
+  new RegExp(String.raw`\bgoals?:?\s+(?:${LISTED}${JOINS})*$`, "i"),
+  /\b(?:belong(?:s|ed|ing)? to|part of|under|inside|within)\s+$/i,
+];
+const BRACKET_AFTER = new RegExp(String.raw`^\s*(?:${JOINS}${LISTED}\s*)*[)\]]`);
+const GOAL_AFTER = /^\s+(?:goals?|notes?)\b/i;
+const LISTED_BEFORE = new RegExp(String.raw`(?:${LISTED}${JOINS})+$`);
+const LISTED_AFTER = new RegExp(String.raw`^(?:${JOINS}${LISTED})+`);
+
+type Titles = Pick<LedgerStore, "getGoalByNumber" | "getTaskByNumber">;
 
 /**
  * Words a model wrote, as the user reads them (agent-harness.md, "Selectors
  * stay inside"). Selectors are for the model and the harness: the prompt tells
  * the agent to name work by its title, and this is the net under that rule. A
- * selector of a task that exists becomes that task's title in quotation marks;
- * anything else, and code blocks, stay as written. The ledger keeps the
- * original text: this is applied only where text leaves for the page.
+ * selector of a task or goal that exists becomes its title in quotation marks;
+ * anything else, code blocks and code spans stay as written. The ledger keeps
+ * the original text: this is applied only where text leaves for the page.
  * `arriving` holds back a selector that the end of a draft has only begun.
  */
-export function withoutSelectors<T extends string | null>(store: Pick<LedgerStore, "getGoalByNumber" | "getTaskByNumber">, text: T, options: { arriving?: boolean } = {}): T {
+export function withoutSelectors<T extends string | null>(store: Titles, text: T, options: { arriving?: boolean } = {}): T {
   return (text === null ? null : rewrite(store, text, options.arriving ?? false)) as T;
 }
 
-function rewrite(store: Pick<LedgerStore, "getGoalByNumber" | "getTaskByNumber">, text: string, arriving: boolean): string {
-  if (!text.includes("g")) return text;
+function rewrite(store: Titles, text: string, arriving: boolean): string {
+  if (!/g\d/.test(text)) return text;
   const parts = text.split(FENCED_CODE);
   const last = parts.length - 1;
   // An odd part is a code block; a draft's last part may end inside a selector.
   if (arriving && last % 2 === 0) parts[last] = parts[last]!.replace(SELECTOR_ARRIVING, "");
-  if (!text.includes("/t")) return parts.join("");
-  return parts.map((part, i) => i % 2 ? part : part.replace(SELECTOR_IN_PROSE, (whole, _tick, g, t) => {
+  return parts.map((part, i) => i % 2 ? part : part.replace(SELECTOR_IN_PROSE, (whole: string, tick: string, g: string, t: string | undefined, to: string | undefined, at: number) => {
+    const before = part.slice(0, at);
+    const after = part.slice(at + whole.length);
+    // Part of a longer name (g1/t1-old, g5.xlarge), or inside a code span that holds more than the selector.
+    if (/^[.-]\w/.test(after) || (!tick && (before.split("`").length - 1) % 2)) return whole;
     const goal = store.getGoalByNumber(Number(g));
-    const task = goal && store.getTaskByNumber(goal.id, Number(t));
-    return task ? `“${task.title}”` : whole;
+    if (!goal) return whole;
+    if (t !== undefined) {
+      const task = store.getTaskByNumber(goal.id, Number(t));
+      return task ? `“${task.title}”` : whole;
+    }
+    const beside = `${LISTED_BEFORE.exec(before)?.[0] ?? ""}${LISTED_AFTER.exec(after)?.[0] ?? ""}`;
+    if (!tick && !beside.includes("/t") && !GOAL_AFTER.test(after) && !GOAL_BEFORE.some((cue, n) => cue.test(before) && (n > 0 || BRACKET_AFTER.test(after)))) return whole;
+    if (to === undefined) return `“${goal.title}”`;
+    const end = store.getGoalByNumber(Number(to));
+    return end ? `“${goal.title}” to “${end.title}”` : whole;
   })).join("");
 }
 

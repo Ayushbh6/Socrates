@@ -212,12 +212,26 @@ describe("ledger queries", () => {
     expect(withoutSelectors(store, null)).toBeNull();
   });
 
+  it("names a goal by its title where the words around its selector say it is one", () => {
+    const { store } = seed();
+    const A = "“Andy Website development”", B = "“Ongoing German learning”";
+    expect(withoutSelectors(store, "The website goal note (g1) was last updated on 5 Nov; the lessons (g2) are older.")).toBe(`The website goal note (${A}) was last updated on 5 Nov; the lessons (${B}) are older.`);
+    expect(withoutSelectors(store, "Open work sits in goals g1-g2, mostly goal g2. See (g1, g2/t1 and g2) or \`g1\`.")).toBe(`Open work sits in goals ${A} to ${B}, mostly goal ${B}. See (${A}, “German Day 8” and ${B}) or ${A}.`);
+    expect(withoutSelectors(store, "It belongs to g2, under g1; the g2 goal has it. Goals: g1, g2, and g1.")).toBe(`It belongs to ${B}, under ${A}; the ${B} goal has it. Goals: ${A}, ${B}, and ${A}.`);
+    expect(withoutSelectors(store, "inspect of g2, g1, g2/t1; the tally spans all conversations (per g1 note).")).toBe(`inspect of ${B}, ${A}, “German Day 8”; the tally spans all conversations (per ${A} note).`);
+    // Two ordinary characters elsewhere: a chess move, a machine type, a command, a goal that does not exist.
+    for (const kept of ["play g1, then g2-g1 and pawn to g2", "a g2.xlarge or a g1-small box", "run \`ctx inspect g1\` first", "the note (g7) and goal g9", "(g1 is the square)", "squares g1, g2 and g1/t9x"]) expect(withoutSelectors(store, kept)).toBe(kept);
+  });
+
   it("holds back a selector that a draft has only begun", () => {
     const { store } = seed();
     const arriving = (text: string) => withoutSelectors(store, text, { arriving: true });
     for (const tail of ["g", "g1", "g1/", "g1/t", "g1/t1", "`g1/t1", "g1/t1/e"]) expect(arriving(`It belongs to ${tail}`)).toBe(tail === "g" ? "It belongs to g" : "It belongs to ");
     expect(arriving("It belongs to g1/t1,")).toBe("It belongs to “Payment integration”,");
     expect(arriving("the log4")).toBe("the log4");
+    for (const tail of ["g1", "g1-", "g1-g", "g1-g2", "g1 – g2"]) expect(arriving(`Open work sits in goals ${tail}`)).toBe("Open work sits in goals ");
+    expect(arriving("the goal note (g1")).toBe("the goal note (");
+    expect(arriving("the goal note (g1)")).toBe("the goal note (“Andy Website development”)");
     expect(arriving("```\nls g1/t")).toBe("```\nls g1/t");
   });
 });

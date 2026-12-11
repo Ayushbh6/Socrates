@@ -14,7 +14,7 @@ describe("what the page shows of the agent's own words", () => {
     const message = store.recordUserMessage("how far is the review?");
     const turn = store.bindTurn({ userEventId: message.id, taskId: review.id, route: "create_new" });
     const response = store.recordResponse("The qwen grep in the main conversation belongs to g1/t2, and I haven't seen its results.", { turn_id: turn.id });
-    store.completeTurn(turn.id, { responseEventId: response.id, continuationNote: "Review delivered; the grep runs in g1/t2.", goalNote: "ITG: RAG-P1 (g1/t1) found three unpushed commits." });
+    store.completeTurn(turn.id, { responseEventId: response.id, continuationNote: "Review delivered; the grep runs in g1/t2.", goalNote: "ITG: RAG-P1 (g1/t1) found three unpushed commits. This goal (g1) is the only one." });
     return { store, response, search };
   }
   const titled = "The qwen grep in the main conversation belongs to “Find the Qwen settings”, and I haven't seen its results.";
@@ -28,7 +28,7 @@ describe("what the page shows of the agent's own words", () => {
   it("names tasks by their titles in the notes on the goal and task cards", () => {
     const { store } = seed();
     const [goal] = goalsView(store);
-    expect(goal!.note).toBe("ITG: RAG-P1 (“Review ITG sammy work so far”) found three unpushed commits.");
+    expect(goal!.note).toBe("ITG: RAG-P1 (“Review ITG sammy work so far”) found three unpushed commits. This goal (“ITG project”) is the only one.");
     expect(goal!.tasks.find((t) => t.number === 1)!.note).toBe("Review delivered; the grep runs in “Find the Qwen settings”.");
   });
 
