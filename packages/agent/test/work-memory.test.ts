@@ -336,6 +336,42 @@ describe("recording what a turn established", () => {
     expect(steps(w.store)).toEqual(["pending", "skipped"]);
   });
 
+  it("runs after a turn its limit ended, whatever the decider reads, told that the work was cut short; never after a turn the user stopped", async () => {
+    // One step allowed: an edit, then the forced wrap-up. The decider reads the unfinished turn as nothing worth keeping.
+    for (const setup of [
+      { gate: true, reply: memory, memory: { save: true, use: true }, expected: ["pending", "written"] },
+      { gate: false, reply: memory, memory: { save: true, use: true }, expected: ["pending", "written"] },
+      { gate: true, reply: [{ text: "Nothing to record." }], memory: { save: true, use: true }, expected: ["pending", "nothing"] },
+      { gate: true, reply: memory, memory: { save: false, use: true }, expected: [] },
+    ]) {
+      const w = await world();
+      const { decider } = workDecider(() => 0.05);
+      const { socrates, model } = w.socrates([continueTask()], [work[0]!, final({ full_answer: "Stopped at the step limit: a exists, the checks have not run." }), ...setup.reply], { ...(setup.gate ? { gate: () => new MemoryGate({ decider }) } : {}), memory: () => setup.memory, limits: { maxSteps: 1 } });
+      const result = await socrates.handle("Add the module a.");
+      if (result.kind !== "answered") throw new Error("expected an answer");
+      expect(w.store.listEvents({ type: "turn_completed" }).at(-1)!.payload).toMatchObject({ stop: "steps" });
+      await socrates.workMemoryIdle();
+      expect(steps(w.store)).toEqual(setup.expected);
+      if (!setup.expected.length) continue;
+      const guide = userText(model.requests[2]!.messages.at(-1)!.content as never);
+      expect(guide).toContain("This turn was cut short by its step limit, before the work was finished. Keep only what the work had already proved by then");
+      expect(guide).toContain("Never the unfinished part as if it were done");
+      expect(w.store.listEvents({ type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ cut: "steps" });
+    }
+    // A finished turn's guide says nothing of a limit.
+    expect(memoryStepSkill({ turnNumber: 2, general: false, remembered: [], savedThisTurn: [] })).not.toContain("cut short");
+    expect(memoryStepSkill({ turnNumber: 2, general: false, remembered: [], savedThisTurn: [], cut: "time" })).toContain("cut short by its time limit");
+
+    // Stopped by the user: no step, as before.
+    const w = await world();
+    const stop = new AbortController();
+    const { decider } = workDecider(() => 0.9);
+    const { socrates } = w.socrates([continueTask()], [work[0]!, () => { stop.abort(); return final(); }, ...memory], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) });
+    await socrates.handle("Add the module a.", { signal: stop.signal });
+    await socrates.workMemoryIdle();
+    expect(steps(w.store)).toEqual([]);
+  });
+
   it("skips a decider result after saving is disabled and cancels pending decisions immediately", async () => {
     for (const cancel of [false, true]) {
       const w = await world();
@@ -637,15 +673,17 @@ describe("a lesson jotted mid-work", () => {
     expect(w.store.listEvents({ type: "work_memory_step" })).toHaveLength(before);
   });
 
-  it("survives a turn that ends at a limit: the next turn is shown it, and the next finished turn files it", async () => {
+  it("survives a turn the user stopped: the next turn is shown it, and the next finished turn files it", async () => {
     const w = await world();
     const { decider } = workDecider(() => 0.05);
     const options = { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }) };
-    // One step allowed: the jot, then the forced wrap-up. No step runs after a turn that a limit ended.
-    const limited = w.socrates([continueTask()], [jot(), final({ full_answer: "Partial: found where the variants live." })], { ...options, limits: { maxSteps: 1 } });
-    const first = await limited.socrates.handle("Make the primary button rounder.");
+    // The user stops the turn right after the jot. No step runs after a stopped turn.
+    const stop = new AbortController();
+    const stopped = w.socrates([continueTask()], [jot(), () => { stop.abort(); return final({ full_answer: "Never shown." }); }], options);
+    const first = await stopped.socrates.handle("Make the primary button rounder.", { signal: stop.signal });
     if (first.kind !== "answered") throw new Error("expected an answer");
-    await limited.socrates.workMemoryIdle();
+    expect(first.parts[0]!.turn.status).toBe("interrupted");
+    await stopped.socrates.workMemoryIdle();
     expect(steps(w.store, first.parts[0]!.turn.id)).toEqual([]);
     const scope = scopeOf(w.store, w.goalId, w.taskId);
     expect(pendingJots(w.store, scope)).toEqual([{ turn: first.parts[0]!.turn.projectTurn, text: LESSON }]);
@@ -662,6 +700,24 @@ describe("a lesson jotted mid-work", () => {
     expect(guideOf(next.model.requests[1]!)).toContain(`- (turn ${first.parts[0]!.turn.projectTurn}) ${LESSON}`);
     expect(steps(w.store, second.parts[0]!.turn.id)).toEqual(["pending", "written"]);
     expect(pendingJots(w.store, scope)).toEqual([]);
+  });
+
+  it("is filed after a turn its limit ended, by the step that turn now gets", async () => {
+    const w = await world();
+    const { decider } = workDecider(() => 0.05);
+    // One step allowed: the jot, then the forced wrap-up; then the step after the cut turn files the jot.
+    const { socrates, model } = w.socrates([continueTask()], [jot(), final({ full_answer: "Partial: found where the variants live." }), ...file], { gate: () => new MemoryGate({ decider }), memory: () => ({ save: true, use: true }), limits: { maxSteps: 1 } });
+    const result = await socrates.handle("Make the primary button rounder.");
+    if (result.kind !== "answered") throw new Error("expected an answer");
+    const turn = result.parts[0]!.turn;
+    expect(w.store.listEvents({ type: "turn_completed" }).at(-1)!.payload).toMatchObject({ stop: "steps" });
+    await socrates.workMemoryIdle();
+    const guide = guideOf(model.requests[2]!);
+    expect(guide).toContain("This turn was cut short by its step limit, before the work was finished.");
+    expect(guide).toContain(`- (turn ${turn.projectTurn}) ${LESSON}`);
+    expect(steps(w.store, turn.id)).toEqual(["pending", "written"]);
+    expect(w.store.listEvents({ turnId: turn.id, type: "work_memory_step" }).at(-1)!.payload).toMatchObject({ outcome: "written", jots: 1, cut: "steps" });
+    expect(pendingJots(w.store, scopeOf(w.store, w.goalId, w.taskId))).toEqual([]);
   });
 
   it("stays when the step fails, and a jot made while a step runs is not cleared with the others", async () => {

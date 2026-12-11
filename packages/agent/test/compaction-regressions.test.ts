@@ -88,6 +88,7 @@ describe("compactor request and turn budgets", () => {
     if (kind === "handover") exhaustChat(w);
     const h = w.socrates([continueTask()], [final()], {
       limits: { maxTokens: 1000 }, budgets: { trigger: 5000, target: 4000, verbatimWindow: 100, maxCompactionsPerChat: 1 },
+      memory: () => ({ save: false, use: true }), // no notes step after the cut turn: this counts the turn's own requests
       compactor: [r => reply(kind === "invalid" ? "bad" : kind === "handover" ? JSON.stringify(capsule()) : writing()(r).text, { usage: { ...zeroUsage, promptTokens: 5000, outputTokens: 1000 } }), writing()],
     });
     const result = await h.socrates.handle("Continue");

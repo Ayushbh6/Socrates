@@ -94,7 +94,7 @@ describe("the agent loop", () => {
   it("ends a turn at the step limit with one tool-less wrap-up request", async () => {
     const w = await world({ files: { "a.txt": "a\n" } });
     const read = { toolCalls: [call("read", { path: "a.txt" })] };
-    const { socrates, model } = w.socrates([continueTask()], [read, read, final({ full_answer: "Partial: read a.txt twice; nothing else done." })], { limits: { maxSteps: 2 } });
+    const { socrates, model } = w.socrates([continueTask()], [read, read, final({ full_answer: "Partial: read a.txt twice; nothing else done." })], { limits: { maxSteps: 2 }, memory: () => ({ save: false, use: true }) }); // saving off: no notes step after the cut turn
     const result = await socrates.handle("Loop forever.");
     expect(result.kind === "answered" && result.parts[0]!.stop).toBe("steps");
     expect(model.requests).toHaveLength(3);

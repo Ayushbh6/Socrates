@@ -130,7 +130,7 @@ describe("Agent-stage review regressions", () => {
 
   it("ends a slow provider request at the deadline and never executes its late mutation", async () => {
     const w = await world({ files: { "a.txt": "alpha" } });
-    const h = w.socrates([continueTask()], [], { limits: { maxWallMs: 25 } });
+    const h = w.socrates([continueTask()], [], { limits: { maxWallMs: 25 }, memory: () => ({ save: false, use: true }) }); // saving off: no notes step after the cut turn
     h.model.complete = async request => {
       if (request.toolChoice === "none") return response(final({ full_answer: "Stopped on time." }).text);
       await delay(100);

@@ -1051,7 +1051,8 @@ export class Socrates {
     const stopped = signal.aborted && !(outcome.kind === "answer" && outcome.notes.some(n => n.reason === "cancelled"));
     const result = this.persist(part, goal, workspace, stopped ? { kind: "interrupted", reason: "cancelled", detail: null, toolCalls: outcome.toolCalls, steps: outcome.steps, partial: written } : outcome, options.anchorDecisions ?? []);
     // After every finished turn the decider may say it is worth recording: the notes are written in a step of their own, once the answer is saved.
-    if (!stopped && outcome.kind === "answer" && outcome.stop === "final") this.queueWorkMemory({ turn, goal, scope: memoryScope, workspace, request, transcript: outcome.transcript, answer: outcome.answer.full_answer });
+    // A turn a limit ended is asked too (not one the user stopped): what it had learned by then would otherwise wait for a "continue".
+    if (!stopped && outcome.kind === "answer") this.queueWorkMemory({ turn, goal, scope: memoryScope, workspace, request, transcript: outcome.transcript, answer: outcome.answer.full_answer, cut: outcome.stop === "final" ? null : outcome.stop });
     return result;
   }
 
@@ -1068,14 +1069,15 @@ export class Socrates {
    * course is recorded as `work_memory_step`: pending, then written, nothing
    * (the agent found nothing to record), not_worth, skipped or failed.
    */
-  private queueWorkMemory(input: { turn: Turn; goal: Goal; scope: WorkScope; workspace: WorkspaceRoot | null; request: string; transcript: import("@socrates/contracts").ModelMessage[]; answer: string }): void {
+  private queueWorkMemory(input: { turn: Turn; goal: Goal; scope: WorkScope; workspace: WorkspaceRoot | null; request: string; transcript: import("@socrates/contracts").ModelMessage[]; answer: string; cut: Exclude<import("@socrates/contracts").TurnStop, "final"> | null }): void {
     const { store } = this;
-    const { turn, goal, scope } = input;
+    const { turn, goal, scope, cut } = input;
     const settings = this.options.memory?.() ?? MEMORY_ON;
     const gate = this.options.gate?.();
     const calls = store.evidenceForTurn(turn.id);
     // Lessons jotted mid-work are filed whatever the decider reads, and without one.
-    if (!settings.save || (!gate && !pendingJots(store, scope).length)) return;
+    // A turn a limit ended, like a jot, runs the step by itself: the decider's question is about finished work and would say no.
+    if (!settings.save || (!gate && !cut && !pendingJots(store, scope).length)) return;
     const refs: EventRefs = { goal_id: goal.id, task_id: turn.taskId, chat_id: turn.chatId, turn_id: turn.id };
     store.recordWorkMemoryStep(refs, { outcome: "pending", detail: null, writes: 0 });
     const controller = new AbortController();
@@ -1088,7 +1090,7 @@ export class Socrates {
       let readings: { work: number; user: number } | null = null;
       let decision: import("@socrates/contracts").EventPayloads["work_memory_step"]["decision"];
       const end = (outcome: "written" | "nothing" | "not_worth" | "skipped" | "failed", detail: string | null) => {
-        try { store.recordWorkMemoryStep(refs, { outcome, detail, writes, ...(remembered ? { remembered } : {}), ...(jotted ? { jots: jotted } : {}), ...(readings ? { readings } : {}), ...(decision ? { decision } : {}) }); } catch { /* The store closed under a step that outlived it. */ }
+        try { store.recordWorkMemoryStep(refs, { outcome, detail, writes, ...(remembered ? { remembered } : {}), ...(jotted ? { jots: jotted } : {}), ...(cut ? { cut } : {}), ...(readings ? { readings } : {}), ...(decision ? { decision } : {}) }); } catch { /* The store closed under a step that outlived it. */ }
       };
       try {
         if (signal.aborted) return end("skipped", controller.signal.aborted ? "Saving memories was turned off" : "Socrates stopped before the step ran");
@@ -1108,9 +1110,9 @@ export class Socrates {
         // What was jotted mid-work, in this turn or one that ended without a step, runs the step by itself.
         const jots = pendingJots(store, scope);
         jotted = jots.length;
-        if (!jots.length && !fallback && readings === null) return end("skipped", "The decider could not be asked");
+        if (!jots.length && !cut && !fallback && readings === null) return end("skipped", "The decider could not be asked");
         // Either question at its bar runs the step; a fallback (no reading) lets the agent assess.
-        if (!jots.length && readings && readings.work < WORK_AT && readings.user < USER_AT) return end("not_worth", `The decider said ${readings!.work.toFixed(2)} for work notes and ${readings!.user.toFixed(2)} about the user`);
+        if (!jots.length && !cut && readings && readings.work < WORK_AT && readings.user < USER_AT) return end("not_worth", `The decider said ${readings!.work.toFixed(2)} for work notes and ${readings!.user.toFixed(2)} about the user`);
         if (fallback && attachments.length && !this.options.model.vision) return end("skipped", "Image assessment fallback unavailable: the configured agent cannot see images; no memory inferred");
         // What the answer already saved as user memory is not recorded again (a decision is kept once).
         const saved = store.listEvents({ turnId: turn.id, type: "memory_saved" }).map((e) => {
@@ -1120,7 +1122,7 @@ export class Socrates {
         // One step files everything: it has both tools whichever question said yes, so a
         // project rule is never written as a note, nor a how-to as a rule. Only this project's entries are listed.
         const remembers = store.listMemories().filter((m) => !m.goalId || m.goalId === goal.id).map((m) => ({ handle: m.handle, kind: m.kind, everywhere: !m.goalId, text: m.text }));
-        const skill = { role: "user" as const, content: memoryStepSkill({ turnNumber: turn.projectTurn, general: scope.general, remembered: remembers, savedThisTurn: saved, removed: store.memoriesRemovedByUser(goal.id).map((m) => m.text), jots }) };
+        const skill = { role: "user" as const, content: memoryStepSkill({ turnNumber: turn.projectTurn, general: scope.general, remembered: remembers, savedThisTurn: saved, removed: store.memoriesRemovedByUser(goal.id).map((m) => m.text), jots, cut }) };
         const tools = this.runner.workMemoryDefinitions({ work: true, user: true });
         let messages = [...input.transcript, skill];
         // Always bound the writer too. Native reasoning/tool results in the working

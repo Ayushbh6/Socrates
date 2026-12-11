@@ -276,13 +276,20 @@ ${kept}${gone.length ? `\n\nThe user removed these; do not save them again, in a
 </USER_MEMORY_SKILL>`;
 }
 
+/** How the guide names the limit that ended a turn early. */
+const CUT_WORDS = { steps: "step", time: "time", tokens: "token", context: "context" } as const;
+
 /**
  * The whole guide of the step after a turn: the three levels of memory and
  * where each thing goes, then the notes' guide and the user's. One step
  * files everything, so a project rule is never written as a note and a
  * how-to never as a rule.
  */
-export function memoryStepSkill(input: { turnNumber: number; general: boolean; remembered: Parameters<typeof userMemorySkill>[0]; savedThisTurn: { handle: string; text: string; undone: boolean }[]; removed?: string[]; jots?: Jot[] }): string {
+export function memoryStepSkill(input: { turnNumber: number; general: boolean; remembered: Parameters<typeof userMemorySkill>[0]; savedThisTurn: { handle: string; text: string; undone: boolean }[]; removed?: string[]; jots?: Jot[]; cut?: "steps" | "time" | "tokens" | "context" | null }): string {
+  // A turn its limit ended: the work is unfinished, so only what it had already proved may be kept.
+  const cut = input.cut
+    ? `\nThis turn was cut short by its ${CUT_WORDS[input.cut]} limit, before the work was finished. Keep only what the work had already proved by then: a pitfall and the fix that worked, a command that passed, where something lives. Never the unfinished part as if it were done, and no procedure whose checks did not pass. If nothing was proved, reply "Nothing to record." and stop.`
+    : "";
   return [
     `<MEMORY_LEVELS>
 Memory has three levels, and each thing worth keeping goes in exactly one:
@@ -290,6 +297,7 @@ Memory has three levels, and each thing worth keeping goes in exactly one:
 2. How the user likes to work, in every project: user_memory, scope user.
 3. This project only: a rule the user wants followed here is user_memory scope goal; how the work is done here (a procedure, a lesson, a decision of the work) is a work_memory note.
 ${input.jots?.length ? 'You jotted lessons mid-work in this task (listed below): judge them and file the ones that hold. If nothing holds, reply "Nothing to record." and stop.' : 'Most turns leave nothing to keep. Then reply "Nothing to record." and stop.'}
+${cut}
 </MEMORY_LEVELS>`,
     workMemorySkill(input.turnNumber, input.general, input.savedThisTurn, input.jots ?? []),
     userMemorySkill(input.remembered, input.savedThisTurn, false, input.general, input.removed ?? []),
