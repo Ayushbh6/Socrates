@@ -3,7 +3,7 @@ import { LEDGER_QUERY_DEFAULT_LIMIT } from "@socrates/contracts";
 import { zonedParts } from "@socrates/shared";
 import type { Goal, LedgerStore, Task, TaskWithGoal } from "./store";
 
-/** Permanent human-facing selectors (agent-harness.md, "context_retrieve"). */
+/** Permanent selectors for the model and the harness, never for the user (agent-harness.md, "Selectors stay inside"). */
 export const goalSelector = (goal: Pick<Goal, "number">): string => `g${goal.number}`;
 export const taskSelector = (goal: Pick<Goal, "number">, task: Pick<Task, "number">): string => `g${goal.number}/t${task.number}`;
 
@@ -15,6 +15,39 @@ export function parseGoalSelector(value: string): number | null {
 export function parseTaskSelector(value: string): { goal: number; task: number } | null {
   const m = /^g(\d+)\/t(\d+)$/i.exec(value.trim());
   return m ? { goal: Number(m[1]), task: Number(m[2]) } : null;
+}
+
+/** A task selector inside prose, alone or in backticks, with an evidence handle after it or not; never part of a path or a longer word. */
+const SELECTOR_IN_PROSE = /(`?)(?<![\w/.-])g(\d+)\/t(\d+)(?:\/e\d+)?(?![\w/-])\1/g;
+/** The start of a selector at the very end of text that is still arriving. */
+const SELECTOR_ARRIVING = /`?(?<![\w/.-])g\d+(?:\/(?:t\d*(?:\/(?:e\d*)?)?)?)?$/;
+const FENCED_CODE = /(```[\s\S]*?(?:```|$))/;
+
+/**
+ * Words a model wrote, as the user reads them (agent-harness.md, "Selectors
+ * stay inside"). Selectors are for the model and the harness: the prompt tells
+ * the agent to name work by its title, and this is the net under that rule. A
+ * selector of a task that exists becomes that task's title in quotation marks;
+ * anything else, and code blocks, stay as written. The ledger keeps the
+ * original text: this is applied only where text leaves for the page.
+ * `arriving` holds back a selector that the end of a draft has only begun.
+ */
+export function withoutSelectors<T extends string | null>(store: Pick<LedgerStore, "getGoalByNumber" | "getTaskByNumber">, text: T, options: { arriving?: boolean } = {}): T {
+  return (text === null ? null : rewrite(store, text, options.arriving ?? false)) as T;
+}
+
+function rewrite(store: Pick<LedgerStore, "getGoalByNumber" | "getTaskByNumber">, text: string, arriving: boolean): string {
+  if (!text.includes("g")) return text;
+  const parts = text.split(FENCED_CODE);
+  const last = parts.length - 1;
+  // An odd part is a code block; a draft's last part may end inside a selector.
+  if (arriving && last % 2 === 0) parts[last] = parts[last]!.replace(SELECTOR_ARRIVING, "");
+  if (!text.includes("/t")) return parts.join("");
+  return parts.map((part, i) => i % 2 ? part : part.replace(SELECTOR_IN_PROSE, (whole, _tick, g, t) => {
+    const goal = store.getGoalByNumber(Number(g));
+    const task = goal && store.getTaskByNumber(goal.id, Number(t));
+    return task ? `“${task.title}”` : whole;
+  })).join("");
 }
 
 const STOPWORDS = new Set(

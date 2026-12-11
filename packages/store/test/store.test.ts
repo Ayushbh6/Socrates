@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { countTokens, fixedClock } from "@socrates/shared";
 import { beforeEach, describe, expect, it } from "vitest";
-import { LedgerStore, looksSecret, parseGoalSelector, parseTaskSelector, renderLedgerRow, runLedgerQuery, toFtsQuery } from "../src";
+import { LedgerStore, looksSecret, parseGoalSelector, parseTaskSelector, renderLedgerRow, runLedgerQuery, toFtsQuery, withoutSelectors } from "../src";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "../src/schema";
 
 const TZ = "UTC";
@@ -200,6 +200,25 @@ describe("ledger queries", () => {
     const { store } = seed();
     expect(() => runLedgerQuery(store, { from: "2026-09-01", to: "2026-08-01" }, TZ)).toThrow(/after/);
     expect(() => runLedgerQuery(store, { match: "the and of" }, TZ)).toThrow(/no searchable words/);
+  });
+
+  it("names a task by its title where a model let its selector slip", () => {
+    const { store } = seed();
+    expect(withoutSelectors(store, "The qwen grep belongs to g1/t1, and I haven't seen its results.")).toBe("The qwen grep belongs to “Payment integration”, and I haven't seen its results.");
+    expect(withoutSelectors(store, "RAG-P1 (g2/t1) found it; see `g1/t1` and g2/t1/e12.")).toBe("RAG-P1 (“German Day 8”) found it; see “Payment integration” and “German Day 8”.");
+    // A selector of nothing, a path, a longer word and a code block stay as written.
+    for (const kept of ["g9/t1 and g1/t7", "memory/goals/g1/t1/notes.md", "img1/t1 and g1/t1-old and g1/t1/src", "```\nls g1/t1\n```", "play g4, then e5"]) expect(withoutSelectors(store, kept)).toBe(kept);
+    expect(withoutSelectors(store, "before g1/t1\n```\ncat g1/t1\n```\nafter g1/t1.")).toBe("before “Payment integration”\n```\ncat g1/t1\n```\nafter “Payment integration”.");
+    expect(withoutSelectors(store, null)).toBeNull();
+  });
+
+  it("holds back a selector that a draft has only begun", () => {
+    const { store } = seed();
+    const arriving = (text: string) => withoutSelectors(store, text, { arriving: true });
+    for (const tail of ["g", "g1", "g1/", "g1/t", "g1/t1", "`g1/t1", "g1/t1/e"]) expect(arriving(`It belongs to ${tail}`)).toBe(tail === "g" ? "It belongs to g" : "It belongs to ");
+    expect(arriving("It belongs to g1/t1,")).toBe("It belongs to “Payment integration”,");
+    expect(arriving("the log4")).toBe("the log4");
+    expect(arriving("```\nls g1/t")).toBe("```\nls g1/t");
   });
 });
 

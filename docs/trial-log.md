@@ -426,12 +426,26 @@ Three kinds of entry: what was asked, what was changed, and what Socrates sugges
 
 123. **Socrates 2.0.9 (2026-12-11).** **Asked:** the go-ahead to fix, merge and release overnight, npm publish in the morning. Every package is versioned `2.0.9` (entry 122), tagged `v2.0.9` and released on GitHub without the latest mark; `@socrates-ai/cli` 2.0.9 waits for the user's npm approval.
 
+124. **Selectors stay inside (2026-12-11).** **Asked:** a final answer said "The qwen grep in the main conversation belongs to g4/t5", and the goal card showed "(g5/t1)": "these internal nomenclatures … are internal anchors … for the agent and the harness … not something that is a front facing thing"; and how the numbers behave after a year, with 20 goals and hundreds of tasks. Explained first, then the plan was agreed ("yeah sure sounds good"). **Found:** the prompt described `<LANES>` with "task (gN/tN)" and told the agent to answer progress questions from it, with nothing against writing a selector in the answer but "never narrate your machinery unprompted"; the documents called selectors "human-facing". Numbering needs no change: goal numbers count the goals ever created (20 goals is about `g20`; archived goals keep theirs, none is reused), task numbers start at 1 in each goal, General gets one task a day, and the router's directory holds the current goal, at most three older candidates and General however many there are. **Done:**
+   - *The rule.* The system prompt now says "Never show the user a ref (gN/tN, e12, m4, hc-N): name work by its title." Room was made by trimming, not by raising the budget (still 2,399 of 2,400 tokens): "A question to the user goes here." (the Working section already says to ask as the answer), "Do not wrap the object in prose." (the line before says "exactly one JSON object and nothing else", and the parser takes the object from its first `{` to its last `}` anyway), "Saved with your answer.", and three shorter wordings ("this task's goal", "can go in one step", "You are an AI working agent").
+   - *The net.* `withoutSelectors` (`packages/store/src/ledger.ts`) replaces a `gN/tN` selector of a task that exists by that task's title in quotation marks, wherever the agent's own words leave for the page: answers (live, in history, and a stopped turn's partial answer), narration, thinking, their drafts while they arrive, and the task and goal notes on the cards. Paths, longer words, selectors of nothing and fenced code blocks stay as written; a draft holds back a selector it has only begun. The ledger and everything the model reads are unchanged, and Inspect shows the records as saved (`agent-harness.md`, "Selectors stay inside"; `server.md`, "Live activity").
+   - *The documents* say selectors are for the model and the harness, not "human-facing".
+   **Checks:** typecheck, the tests (5 new: the replacement and its exceptions, a draft's held-back selector, answers live and in history, both notes, the ledger left as written) and the web build pass. **Not measured:** the new prompt line and the trims were not run against live models (no keys in the session that built it), so how often a model still writes a selector is unknown; the net is what guarantees the page.
+
+125. **Socrates 2.0.10 (2026-12-11).** **Asked:** the standing go-ahead to merge, release and restart, npm publish when the user is back. Every package is versioned `2.0.10` (entry 124), tagged `v2.0.10` and released on GitHub without the latest mark; `@socrates-ai/cli` 2.0.10 waits for the user's npm approval.
+
 ## Suggested
 
 From the mid-work notes (entry 119):
 
 - **The decider cannot tell which stretch of work held a lesson** (5 of 20 at `0.4`). A mid-turn nudge would need a different signal, such as a command that failed and then passed.
 - **A note removed later in Settings still shows "Noted" under its old answer**, as the record of what was written then.
+
+From selectors staying inside (entry 124):
+
+- **A bare `g4`, `t5`, `e12` or `m4` in an answer is left to the prompt rule**: the net rewrites only `gN/tN`, because the bare forms are ordinary text elsewhere. If they show up in real answers, evidence handles could become links to the call they name.
+- **Measure the rule on live models** (a lane asked about main's work, 3 runs on each model) before trusting it without the net.
+- **Settings > Memory shows notes and memories as saved**, selectors included.
 
 From the launch review (entry 98):
 

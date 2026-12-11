@@ -4,7 +4,7 @@ import path from "node:path";
 import type { EventPayloads, MemoryAuthor, MemoryKind, TurnStop } from "@socrates/contracts";
 import { memoryFolder } from "@socrates/agent";
 import { callLine } from "@socrates/retrieval";
-import type { Clarification, LedgerStore, Task, Turn, WorkMemoryEntry, Workspace } from "@socrates/store";
+import { type Clarification, type LedgerStore, type Task, type Turn, type WorkMemoryEntry, type Workspace, withoutSelectors } from "@socrates/store";
 import { assertSeparateFromClassic } from "./config";
 import { type Activity, type Place, activityOf, placeOf } from "./activity";
 import { type AttachmentView, viewOf } from "./attachments";
@@ -130,7 +130,7 @@ function part(store: LedgerStore, t: Turn, laneId: string | null): HistoryPart {
     ...(laneId === null && t.laneId !== null ? { handoffReason: (store.listEvents({ turnId: t.id, type: "turn_moved_to_lane" }).at(-1)?.payload as { reason?: "busy_task" | "parallel" } | undefined)?.reason ?? "busy_task" } : {}),
     ...routeReason(store, t.id),
     // A stopped part shows its answer as far as it was written.
-    answer: responseText(store, t) ?? interruption?.partial_answer ?? null,
+    answer: withoutSelectors(store, responseText(store, t) ?? interruption?.partial_answer ?? null),
     interrupted: interruption?.reason ?? null,
     stop: store.stopOf(t.id),
     toolCalls: store.evidenceForTurn(t.id).map((e) => ({ handle: e.handle, line: callLine(e.tool, e.input), status: e.status })),
@@ -141,7 +141,7 @@ function responseText(store: LedgerStore, turn: Turn): string | null {
   return turn.responseEventId ? (store.getEvent(turn.responseEventId)!.payload as EventPayloads["assistant_response"]).text : null;
 }
 
-/** Every goal with its tasks, most recently updated first; `chatsGoal` is the goal standard mode shows as its plain chats. */
+/** Every goal with its tasks, most recently updated first; `chatsGoal` is the goal standard mode shows as its plain chats. Notes are the agent's own words, shown with titles in place of selectors. */
 export function goalsView(store: LedgerStore, chatsGoal: number | null = null) {
   return store.listGoals()
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -149,14 +149,14 @@ export function goalsView(store: LedgerStore, chatsGoal: number | null = null) {
       number: goal.number,
       title: goal.title,
       objective: goal.objective,
-      note: goal.note,
+      note: withoutSelectors(store, goal.note),
       noteState: store.goalNoteState(goal.id),
       status: goal.status,
       general: goal.general,
       chats: goal.number === chatsGoal,
       workspace: goal.workspaceId ? (store.getWorkspace(goal.workspaceId)?.name ?? null) : null,
       updatedAt: goal.updatedAt,
-      tasks: store.listTasks(goal.id).map((task) => ({ number: task.number, revision: task.revision, title: task.title, status: task.status, closed: closedBy(store, task), objective: task.objective, completionCriteria: task.completionCriteria, note: task.continuationNote, noteState: store.noteState(task.id), chats: Math.max(1, store.listChats(task.id).length), sessions: store.listChats(task.id).map(chat => ({ id: chat.id, sequence: chat.ordinal, continuationOf: chat.continuationOf, handoverRef: chat.handoverRef, compactions: chat.compactionCount, openedAt: chat.openedAt, closedAt: chat.closedAt, handover: chat.handoverRef ? store.historyRecord(task.id, Number(chat.handoverRef.replace("hc-", "")))?.content ?? null : null })), updatedAt: task.updatedAt, startedAt: task.startedAt })),
+      tasks: store.listTasks(goal.id).map((task) => ({ number: task.number, revision: task.revision, title: task.title, status: task.status, closed: closedBy(store, task), objective: task.objective, completionCriteria: task.completionCriteria, note: withoutSelectors(store, task.continuationNote), noteState: store.noteState(task.id), chats: Math.max(1, store.listChats(task.id).length), sessions: store.listChats(task.id).map(chat => ({ id: chat.id, sequence: chat.ordinal, continuationOf: chat.continuationOf, handoverRef: chat.handoverRef, compactions: chat.compactionCount, openedAt: chat.openedAt, closedAt: chat.closedAt, handover: chat.handoverRef ? store.historyRecord(task.id, Number(chat.handoverRef.replace("hc-", "")))?.content ?? null : null })), updatedAt: task.updatedAt, startedAt: task.startedAt })),
     }));
 }
 

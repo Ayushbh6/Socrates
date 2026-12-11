@@ -510,7 +510,7 @@ The search covers bounded goal/task metadata: titles, objectives, status, contin
 }
 ```
 
-`gN` and `tN` are permanent human-facing ordinal selectors, not database identifiers. Task numbers are local to their goal: `t4` means task 4 of the current goal, while `g7/t4` explicitly selects task 4 of goal 7. Search-result handles such as `r1` are short run-scoped references. Evidence handles such as `e1` are permanent within their task: the backend assigns them in order as tool calls are persisted, so the same `e12` keeps naming the same call in later turns, in history checkpoints, and in compound-part handoffs.
+`gN` and `tN` are permanent, readable ordinal selectors for the model and the harness, not database identifiers and not something the user is shown ("Selectors stay inside"). Task numbers are local to their goal: `t4` means task 4 of the current goal, while `g7/t4` explicitly selects task 4 of goal 7. Search-result handles such as `r1` are short run-scoped references. Evidence handles such as `e1` are permanent within their task: the backend assigns them in order as tool calls are persisted, so the same `e12` keeps naming the same call in later turns, in history checkpoints, and in compound-part handoffs.
 
 The working agent has no router-style three-call cap. It may refine a query, follow stable cursors, and inspect results as needed; the ordinary step, time, token, and output safeguards still apply.
 
@@ -660,7 +660,7 @@ The backend enforces one aggregate output bound for every `context_retrieve` act
 
 All three actions pass through one limiter at the end: if a result would still exceed any bound, its longest text is shortened and then its longest lists are cut, each with an explicit omission marker, until it fits. Ledger and Q&A searches apply every filter (scope, status, dates in the user's time zone) before their collection limit of 500 rows; when more rows match, the result says so. The agent cannot request raw output, set its own token allowance, use offsets to reconstruct an unbounded dump, or disable truncation. For an oversized inspection, the backend prioritizes turn identity, the user message, the visible final response, a compact tool-call inventory, and bounded beginning-and-end excerpts. Every omission is explicit and receives a short evidence reference such as `e1`. Inspecting that reference is bounded again by the same policy, so repeated calls never unlock a single unrestricted dump.
 
-The backend owns canonical goal, task, message, turn, and event identifiers. Model-facing structure uses permanent human-facing selectors (`gN`, goal-local `tN`, and `gN/tN`); search results use short run-scoped handles such as `r1`; nested evidence uses handles such as `e1`; and `project_turn` is a permanent chronological number that is never renumbered. Exactness comes from backend resolution, not from asking the model to copy opaque identifiers.
+The backend owns canonical goal, task, message, turn, and event identifiers. Model-facing structure uses permanent readable selectors (`gN`, goal-local `tN`, and `gN/tN`); search results use short run-scoped handles such as `r1`; nested evidence uses handles such as `e1`; and `project_turn` is a permanent chronological number that is never renumbered. Exactness comes from backend resolution, not from asking the model to copy opaque identifiers.
 
 #### `memory` — what is remembered about the user
 
@@ -1712,6 +1712,16 @@ Oversized records become marked excerpts with retrieval references; the window e
 Router and worker use the same activity renderer: explicit snapshot boundary, stable references, actual request/completion timestamps, separately labelled task-update times, chat status, execution status, failed command/tool evidence, validation outcome and note freshness. The current unanswered request is excluded. Worker activity is captured when work begins (possibly later than routing) and reused during rebuilds. Current time is placed after stable instructions/history and frozen through repairs and rebuilds. Identical stable prefixes remain cacheable; provider cache hits remain best effort. Notes and chat titles are never authoritative execution dates.
 
 The system prompt's first line carries the grounding rules (G1, 2026-10-11): times are given as recorded, never relabelled ("00:49 Friday" is not "Friday night"), and a cause only when the record gives one; about the user's life, only what they said, never a stronger claim (wanting to live somewhere is not living there) and never from files or tool output; pronouns for the user only as they stated or plainly showed them, never from a name, otherwise none (2026-10-18, entry 82; the work-memory guide and history summaries say the same). They replaced wording elsewhere in the prompt, so the fixed budget did not grow.
+
+## Selectors stay inside
+
+Selectors and handles (`gN/tN`, `e12`, `m4`, `hc-N`) exist so the model and the harness can name a goal, a task, a tool call, a memory or a checkpoint exactly. The user never has to know them: the page names work by its title. Two things keep them inside (since 2026-12-11, trial log entry 124; before that the documents called them "human-facing" and an answer could say "belongs to g4/t5").
+
+- **The rule.** The system prompt says: "Never show the user a ref (gN/tN, e12, m4, hc-N): name work by its title." It covers the answer and the narration before tool calls. Notes may keep selectors, because the agent reads them back and `context_retrieve` takes them.
+- **The net under it.** `withoutSelectors(store, text)` (`packages/store/src/ledger.ts`) is applied wherever the agent's own words leave for the page: the answer (live activity, history, and a stopped turn's partial answer), narration, thinking, the drafts of all three while they arrive, and the task and goal notes on the cards (`GET /api/goals`). A `gN/tN` selector of a task that exists, alone, in backticks or with an evidence handle after it (`g4/t5/e12`), becomes that task's title in quotation marks. A selector of nothing, a path (`goals/g4/t5/…`), a longer word, and anything inside a fenced code block stay as written. While a draft arrives, a selector that its last characters have only begun is held back until the next piece settles it.
+- **What is not rewritten.** The ledger: events, notes, history and everything the model reads keep the original text, so the agent's selectors still work. Inspect shows the records as stored. A bare `g4`, `t5`, `e12` or `m4` is not rewritten either, because the same letters are ordinary text elsewhere (a chess move, a GPU type); the rule alone covers those. Tool output is never touched.
+
+Numbering does not change: goal numbers count the goals ever created (archived ones keep theirs, none is reused), task numbers start at 1 in each goal, and General gets one task a day. The router's directory stays the same size however many there are (`Goal-router.md`, "Exact router input").
 
 ## Final result
 
